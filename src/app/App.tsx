@@ -3,6 +3,8 @@ import { AppProvider, useApp } from './AppContext';
 import { Sidebar, Header } from '../modules/workspace/components/Layout';
 import { DashboardView } from '../modules/workspace/views/DashboardView';
 import { NoteView } from '../modules/notes/views/NoteView';
+import { DatabasesListView } from '../modules/databases/views/DatabasesListView';
+import { DatabaseView } from '../modules/databases/views/DatabaseView';
 
 // ── Inner App (consumes context) ─────────────────────────────────────────────
 
@@ -12,9 +14,13 @@ const AppInner: React.FC = () => {
     isLoading,
     activeView,
     activeNoteId,
+    activeDatabaseId,
     searchQuery,
+    databases,
     navigateToDashboard,
     navigateToNote,
+    navigateToDatabases,
+    navigateToDatabase,
     navigateBack,
     createNote,
     updateNote,
@@ -22,7 +28,20 @@ const AppInner: React.FC = () => {
     updateBlocks,
     toggleFavorite,
     toggleExpanded,
+    createDatabase,
+    updateDatabase,
+    deleteDatabase,
+    addRow,
+    updateRow,
+    deleteRow,
+    addColumn,
+    updateColumn,
+    deleteColumn,
+    addView,
+    updateView,
+    deleteView,
     getNoteById,
+    getDatabaseById,
     getBreadcrumb,
     setSearchQuery,
   } = useApp();
@@ -62,6 +81,7 @@ const AppInner: React.FC = () => {
   }, []);
 
   const activeNote = activeNoteId ? getNoteById(activeNoteId) : null;
+  const activeDatabase = activeDatabaseId ? getDatabaseById(activeDatabaseId) : null;
   const breadcrumb = activeNoteId ? getBreadcrumb(activeNoteId) : [];
 
   if (isLoading) {
@@ -80,10 +100,16 @@ const AppInner: React.FC = () => {
       {/* Sidebar */}
       <Sidebar
         notes={filteredNotes}
+        databases={databases}
         activeView={activeView}
         activeNoteId={activeNoteId}
-        onNavigate={navigateToDashboard}
+        activeDatabaseId={activeDatabaseId}
+        onNavigate={(view) => {
+          if (view === 'databases') navigateToDatabases();
+          else navigateToDashboard();
+        }}
         onSelectNote={navigateToNote}
+        onSelectDatabase={navigateToDatabase}
         onCreateNote={handleCreateNote}
         onDeleteNote={handleDeleteNote}
         onToggleExpand={toggleExpanded}
@@ -117,6 +143,35 @@ const AppInner: React.FC = () => {
             onCreateChild={(parentId) => handleCreateNote(parentId)}
             onBack={navigateBack}
             onGoHome={navigateToDashboard}
+          />
+        ) : activeView === 'databases' ? (
+          <DatabasesListView
+            databases={databases}
+            onSelectDatabase={navigateToDatabase}
+            onCreateDatabase={(name) => {
+              const newId = createDatabase(name);
+              navigateToDatabase(newId);
+            }}
+            onDeleteDatabase={deleteDatabase}
+          />
+        ) : activeView === 'database' && activeDatabase ? (
+          <DatabaseView
+            key={activeDatabase.id}
+            database={activeDatabase}
+            onUpdateDatabase={updateDatabase}
+            onDeleteDatabase={(id) => {
+              deleteDatabase(id);
+              navigateToDatabases();
+            }}
+            onAddRow={addRow}
+            onUpdateRow={updateRow}
+            onDeleteRow={deleteRow}
+            onAddColumn={addColumn}
+            onDeleteColumn={deleteColumn}
+            onAddView={addView}
+            onUpdateView={updateView}
+            onDeleteView={deleteView}
+            onBack={navigateToDatabases}
           />
         ) : (
           <DashboardView

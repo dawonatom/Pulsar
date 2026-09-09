@@ -86,6 +86,20 @@ ipcMain.handle('pulsar:deleteNote', (e, noteId) => {
   return true;
 });
 
+ipcMain.handle('pulsar:getAllDatabases', () => {
+  return storage.getAllDatabases();
+});
+
+ipcMain.handle('pulsar:saveDatabase', (e, database) => {
+  storage.saveDatabase(database);
+  return true;
+});
+
+ipcMain.handle('pulsar:deleteDatabase', (e, databaseId) => {
+  storage.deleteDatabase(databaseId);
+  return true;
+});
+
 ipcMain.handle('pulsar:saveAsset', (e, filename, mimeType, arrayBuffer) => {
   const buffer = Buffer.from(arrayBuffer);
   return storage.saveAsset(filename, mimeType, buffer);

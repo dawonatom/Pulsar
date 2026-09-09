@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Note } from '../../notes/models/Note';
 import { NoteTreeItem } from '../../notes/components/NoteTreeItem';
+import { Database as DatabaseModel } from '../../databases/models/Database';
 
 // ── Header ───────────────────────────────────────────────────────────────────
 
@@ -46,14 +47,17 @@ export const Header: React.FC<HeaderProps> = ({ searchQuery, onSearchChange }) =
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
 
-type ActiveView = 'dashboard' | 'note' | string;
+type ActiveView = 'dashboard' | 'note' | 'databases' | 'database' | string;
 
 interface SidebarProps {
   notes: Note[];
+  databases?: DatabaseModel[];
   activeView: ActiveView;
   activeNoteId: string | null;
-  onNavigate: (view: 'dashboard') => void;
+  activeDatabaseId?: string | null;
+  onNavigate: (view: 'dashboard' | 'databases') => void;
   onSelectNote: (id: string) => void;
+  onSelectDatabase?: (id: string) => void;
   onCreateNote: (parentId: string | null) => void;
   onDeleteNote: (id: string) => void;
   onToggleExpand: (id: string) => void;
@@ -62,10 +66,13 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   notes,
+  databases = [],
   activeView,
   activeNoteId,
+  activeDatabaseId,
   onNavigate,
   onSelectNote,
+  onSelectDatabase,
   onCreateNote,
   onDeleteNote,
   onToggleExpand,
@@ -103,8 +110,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-    { id: 'projects', label: 'Projects', icon: LayoutTemplate },
-    { id: 'tasks', label: 'Tasks', icon: List },
     { id: 'databases', label: 'Databases', icon: Database },
   ];
 
@@ -133,10 +138,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {navItems.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
-                onClick={() => id === 'dashboard' && onNavigate('dashboard')}
+                onClick={() => {
+                  if (id === 'dashboard' || id === 'databases') {
+                    onNavigate(id as any);
+                  }
+                }}
                 className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors ${
-                  activeView === id && activeNoteId === null
-                    ? 'bg-accent text-foreground'
+                  activeView === id && activeNoteId === null && activeDatabaseId === null
+                    ? 'bg-accent text-foreground font-semibold'
                     : 'hover:bg-accent/50 hover:text-foreground'
                 }`}
               >
@@ -146,6 +155,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Databases List in Sidebar */}
+        {databases.length > 0 && (
+          <div>
+            <div className="px-2 mb-1.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
+              <span>Bases de datos</span>
+              <button
+                onClick={() => onNavigate('databases')}
+                className="text-[11px] text-muted-foreground hover:text-foreground p-0.5 rounded"
+                title="Ver todas"
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+            <div className="space-y-0.5">
+              {databases.map(db => (
+                <button
+                  key={db.id}
+                  onClick={() => onSelectDatabase?.(db.id)}
+                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors text-left ${
+                    activeDatabaseId === db.id
+                      ? 'bg-accent text-foreground font-semibold'
+                      : 'hover:bg-accent/50 hover:text-foreground'
+                  }`}
+                >
+                  <span className="text-sm shrink-0">{db.icon || '🗃️'}</span>
+                  <span className="truncate text-xs">{db.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Favorites */}
         {favorites.length > 0 && (

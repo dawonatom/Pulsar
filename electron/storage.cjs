@@ -54,6 +54,49 @@ function deleteNote(noteId) {
   }
 }
 
+function getAllDatabases() {
+  if (!workspacePath || !fs.existsSync(workspacePath)) return [];
+  
+  const files = fs.readdirSync(workspacePath);
+  const databases = [];
+  
+  for (const file of files) {
+    if (file.endsWith('.pdb')) {
+      try {
+        const raw = fs.readFileSync(path.join(workspacePath, file), 'utf8');
+        databases.push(JSON.parse(raw));
+      } catch (e) {
+        console.error(`Error reading database ${file}:`, e);
+      }
+    }
+  }
+  return databases;
+}
+
+function saveDatabase(database) {
+  if (!workspacePath) return;
+  try {
+    const filePath = path.join(workspacePath, `${database.id}.pdb`);
+    const tempPath = `${filePath}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(database, null, 2), 'utf8');
+    fs.renameSync(tempPath, filePath);
+  } catch (err) {
+    console.error(`Error writing database ${database.id}:`, err);
+  }
+}
+
+function deleteDatabase(databaseId) {
+  if (!workspacePath) return;
+  try {
+    const filePath = path.join(workspacePath, `${databaseId}.pdb`);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch (err) {
+    console.error(`Error deleting database ${databaseId}:`, err);
+  }
+}
+
 // Keep assets logic if needed for very large items, but store in an /assets subfolder
 function saveAsset(filename, mimeType, buffer) {
   if (!workspacePath) return null;
@@ -88,6 +131,9 @@ module.exports = {
   getAllNotes,
   saveNote,
   deleteNote,
+  getAllDatabases,
+  saveDatabase,
+  deleteDatabase,
   saveAsset,
   getAssetDataUrl
 };

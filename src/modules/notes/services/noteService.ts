@@ -7,6 +7,9 @@ declare global {
       getAllNotes: () => Promise<Note[]>;
       saveNote: (note: Note) => Promise<boolean>;
       deleteNote: (noteId: string) => Promise<boolean>;
+      getAllDatabases?: () => Promise<any[]>;
+      saveDatabase?: (database: any) => Promise<boolean>;
+      deleteDatabase?: (databaseId: string) => Promise<boolean>;
       saveAsset: (filename: string, mimeType: string, buffer: ArrayBuffer) => Promise<string>;
       getAssetDataUrl: (assetId: string) => Promise<string | null>;
     };

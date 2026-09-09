@@ -1,8 +1,14 @@
 import React, { useMemo } from 'react';
-import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
-import { useCreateBlockNote } from '@blocknote/react';
+import { BlockNoteSchema, defaultBlockSpecs, filterSuggestionItems } from '@blocknote/core';
+import {
+  useCreateBlockNote,
+  SuggestionMenuController,
+  getDefaultReactSlashMenuItems,
+} from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/ariakit';
 import { withMultiColumn, multiColumnDropCursor } from '@blocknote/xl-multi-column';
+import { DatabaseBlock } from '../../databases/components/DatabaseBlock';
+import { Database } from 'lucide-react';
 import '@blocknote/core/fonts/inter.css';
 import '@blocknote/ariakit/style.css';
 
@@ -12,12 +18,13 @@ interface BlockNoteEditorProps {
 }
 
 export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({ content, onChange }) => {
-  // Create schema with multi-column support
+  // Create schema with multi-column support and custom DatabaseBlock
   const schema = useMemo(() => {
     return withMultiColumn(
       BlockNoteSchema.create({
         blockSpecs: {
           ...defaultBlockSpecs,
+          database: DatabaseBlock(),
         },
       })
     );
@@ -26,12 +33,9 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({ content, onCha
   // Initialize the editor
   const editor = useCreateBlockNote({
     schema,
-    initialContent: (content && content.length > 0) ? content : undefined,
+    initialContent: content && content.length > 0 ? content : undefined,
     dropCursor: multiColumnDropCursor,
   });
-
-  // Since useCreateBlockNote doesn't have an onChange directly in the config object
-  // in newer versions, we use the onChange prop of BlockNoteView.
 
   return (
     <div className="w-full relative py-2 -ml-8">
@@ -42,9 +46,38 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({ content, onCha
         onChange={() => {
           onChange(editor.document);
         }}
+        slashMenu={false}
         theme="light"
         className="blocknote-pulsar-theme"
-      />
+      >
+        <SuggestionMenuController
+          triggerCharacter="/"
+          getItems={async (query) => {
+            const defaultItems = getDefaultReactSlashMenuItems(editor);
+            const databaseItem = {
+              title: 'Base de Datos',
+              onItemClick: () => {
+                (editor as any).insertBlocks(
+                  [
+                    {
+                      type: 'database',
+                      props: { databaseId: '' },
+                    },
+                  ],
+                  editor.getTextCursorPosition().block,
+                  'after'
+                );
+              },
+              aliases: ['database', 'tabla', 'base de datos', 'db'],
+              group: 'Avanzado',
+              icon: <Database size={16} />,
+              subtext: 'Incrustar o crear una base de datos interactiva',
+            };
+
+            return filterSuggestionItems([...defaultItems, databaseItem as any], query);
+          }}
+        />
+      </BlockNoteView>
     </div>
   );
 };

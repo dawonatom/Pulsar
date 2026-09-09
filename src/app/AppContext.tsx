@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import { Note, Block } from '../modules/notes/models/Note';
 import { useNotes } from '../modules/notes/hooks/useNotes';
+import { Database, ColumnDef, ViewConfig } from '../modules/databases/models/Database';
+import { useDatabases } from '../modules/databases/hooks/useDatabases';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-type ActiveView = 'dashboard' | 'note';
+type ActiveView = 'dashboard' | 'note' | 'databases' | 'database';
 
 interface AppContextValue {
   // Notes state
@@ -12,11 +14,18 @@ interface AppContextValue {
   isLoading: boolean;
   activeView: ActiveView;
   activeNoteId: string | null;
+  activeDatabaseId: string | null;
   searchQuery: string;
+
+  // Databases state
+  databases: Database[];
+  isDatabasesLoading: boolean;
 
   // Navigation
   navigateToDashboard: () => void;
   navigateToNote: (id: string) => void;
+  navigateToDatabases: () => void;
+  navigateToDatabase: (id: string) => void;
   navigateBack: () => void;
 
   // Note operations
@@ -29,8 +38,23 @@ interface AppContextValue {
   toggleFavorite: (id: string) => void;
   toggleExpanded: (id: string) => void;
 
+  // Database operations
+  createDatabase: (name?: string) => string;
+  updateDatabase: (id: string, changes: Partial<Database>) => void;
+  deleteDatabase: (id: string) => void;
+  addRow: (dbId: string) => void;
+  updateRow: (dbId: string, rowId: string, values: Record<string, unknown>) => void;
+  deleteRow: (dbId: string, rowId: string) => void;
+  addColumn: (dbId: string, column: ColumnDef) => void;
+  updateColumn: (dbId: string, columnKey: string, changes: Partial<ColumnDef>) => void;
+  deleteColumn: (dbId: string, columnKey: string) => void;
+  addView: (dbId: string, view: ViewConfig) => void;
+  updateView: (dbId: string, viewId: string, changes: Partial<ViewConfig>) => void;
+  deleteView: (dbId: string, viewId: string) => void;
+
   // Helpers
   getNoteById: (id: string) => Note | null;
+  getDatabaseById: (id: string) => Database | null;
   getBreadcrumb: (id: string) => Note[];
   setSearchQuery: (q: string) => void;
 }
@@ -49,14 +73,17 @@ export function useApp(): AppContextValue {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const notesHook = useNotes();
+  const dbHook = useDatabases();
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [activeDatabaseId, setActiveDatabaseId] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]); // navigation history
   const [searchQuery, setSearchQuery] = useState('');
 
   const navigateToDashboard = useCallback(() => {
     setActiveView('dashboard');
     setActiveNoteId(null);
+    setActiveDatabaseId(null);
     setHistory([]);
   }, []);
 
@@ -65,7 +92,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (prev) setHistory(h => [...h, prev]);
       return id;
     });
+    setActiveDatabaseId(null);
     setActiveView('note');
+  }, []);
+
+  const navigateToDatabases = useCallback(() => {
+    setActiveView('databases');
+    setActiveNoteId(null);
+    setActiveDatabaseId(null);
+  }, []);
+
+  const navigateToDatabase = useCallback((id: string) => {
+    setActiveDatabaseId(id);
+    setActiveNoteId(null);
+    setActiveView('database');
   }, []);
 
   const navigateBack = useCallback(() => {
@@ -99,12 +139,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const value: AppContextValue = {
     notes: notesHook.notes,
-    isLoading: notesHook.isLoading,
+    isLoading: notesHook.isLoading || dbHook.isLoading,
     activeView,
     activeNoteId,
+    activeDatabaseId,
     searchQuery,
+    databases: dbHook.databases,
+    isDatabasesLoading: dbHook.isLoading,
     navigateToDashboard,
     navigateToNote,
+    navigateToDatabases,
+    navigateToDatabase,
     navigateBack,
     createNote,
     updateNote: notesHook.updateNote,
@@ -114,7 +159,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateBlocks: notesHook.updateBlocks,
     toggleFavorite: notesHook.toggleFavorite,
     toggleExpanded: notesHook.toggleExpanded,
+    createDatabase: dbHook.createDatabase,
+    updateDatabase: dbHook.updateDatabase,
+    deleteDatabase: dbHook.deleteDatabase,
+    addRow: dbHook.addRow,
+    updateRow: dbHook.updateRow,
+    deleteRow: dbHook.deleteRow,
+    addColumn: dbHook.addColumn,
+    updateColumn: dbHook.updateColumn,
+    deleteColumn: dbHook.deleteColumn,
+    addView: dbHook.addView,
+    updateView: dbHook.updateView,
+    deleteView: dbHook.deleteView,
     getNoteById: notesHook.getNoteById,
+    getDatabaseById: dbHook.getDatabaseById,
     getBreadcrumb,
     setSearchQuery,
   };
