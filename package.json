@@ -1,0 +1,81 @@
+{
+  "name": "pulsar-desktop",
+  "version": "1.0.0",
+  "description": "Pulsar Workspace Windows Desktop App",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "electron:dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "start": "npm run electron:dev",
+    "electron:preview": "npm run build && electron .",
+    "build:exe": "npm run build && electron-builder --win"
+  },
+  "dependencies": {
+    "@blocknote/ariakit": "^0.54.0",
+    "@blocknote/core": "^0.54.0",
+    "@blocknote/react": "^0.54.0",
+    "@blocknote/xl-multi-column": "^0.54.0",
+    "@tanstack/react-table": "^9.1.2",
+    "@tiptap/extension-dropcursor": "^3.30.3",
+    "@tiptap/extension-image": "^3.30.3",
+    "@tiptap/extension-link": "^3.30.3",
+    "@tiptap/extension-placeholder": "^3.30.3",
+    "@tiptap/extension-task-item": "^3.30.3",
+    "@tiptap/extension-task-list": "^3.30.3",
+    "@tiptap/pm": "^3.30.3",
+    "@tiptap/react": "^3.30.3",
+    "@tiptap/starter-kit": "^3.30.3",
+    "@tiptap/suggestion": "^3.30.3",
+    "lucide-react": "^0.344.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "tippy.js": "^6.3.7",
+    "tiptap-extension-global-drag-handle": "^0.1.18"
+  },
+  "devDependencies": {
+    "@tailwindcss/typography": "^0.5.20",
+    "@types/node": "^20.11.0",
+    "@types/react": "^18.2.55",
+    "@types/react-dom": "^18.2.19",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.17",
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "electron": "^29.1.0",
+    "electron-builder": "^24.13.3",
+    "postcss": "^8.4.35",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.3.3",
+    "vite": "^5.1.4",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.pulsar.workspace",
+    "productName": "Pulsar Workspace",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "pws",
+        "name": "Pulsar Workspace",
+        "description": "Pulsar Workspace Document",
+        "mimeType": "application/x-pulsar-workspace",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    }
+  }
+}
