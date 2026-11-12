@@ -1,20 +1,6 @@
 import { Note, Block, BlockType, createNote, createBlock, migrateNoteToTiptap } from '../models/Note';
 import { generateId } from '../../../shared/utils/id';
-
-declare global {
-  interface Window {
-    pulsarStore?: {
-      getAllNotes: () => Promise<Note[]>;
-      saveNote: (note: Note) => Promise<boolean>;
-      deleteNote: (noteId: string) => Promise<boolean>;
-      getAllDatabases?: () => Promise<any[]>;
-      saveDatabase?: (database: any) => Promise<boolean>;
-      deleteDatabase?: (databaseId: string) => Promise<boolean>;
-      saveAsset: (filename: string, mimeType: string, buffer: ArrayBuffer) => Promise<string>;
-      getAssetDataUrl: (assetId: string) => Promise<string | null>;
-    };
-  }
-}
+import { pulsarStore } from '../../../shared/api/tauriStore';
 
 // In-memory cache for synchronous React state updates
 let notesCache: Note[] = [];
@@ -22,9 +8,9 @@ let notesCache: Note[] = [];
 // ── Inicialización Asíncrona ─────────────────────────────────────────────────
 
 export async function loadNotesFromDisk(): Promise<Note[]> {
-  if (typeof window !== 'undefined' && window.pulsarStore) {
+  if (typeof window !== 'undefined' && pulsarStore) {
     try {
-      const diskNotes = await window.pulsarStore.getAllNotes();
+      const diskNotes = await pulsarStore.getAllNotes();
       if (diskNotes && diskNotes.length > 0) {
         notesCache = diskNotes.map(migrateNoteToTiptap);
         return notesCache;
@@ -38,8 +24,8 @@ export async function loadNotesFromDisk(): Promise<Note[]> {
   const defaults = getDefaultNotes();
   notesCache = defaults;
   // Save defaults to disk so they exist for next time
-  if (typeof window !== 'undefined' && window.pulsarStore) {
-    defaults.forEach(note => window.pulsarStore.saveNote(note));
+  if (typeof window !== 'undefined' && pulsarStore) {
+    defaults.forEach(note => pulsarStore.saveNote(note));
   }
   return defaults;
 }
@@ -49,14 +35,14 @@ export function getAllNotes(): Note[] {
 }
 
 function persistNote(note: Note) {
-  if (typeof window !== 'undefined' && window.pulsarStore) {
-    window.pulsarStore.saveNote(note).catch(console.error);
+  if (typeof window !== 'undefined' && pulsarStore) {
+    pulsarStore.saveNote(note).catch(console.error);
   }
 }
 
 function persistDelete(noteId: string) {
-  if (typeof window !== 'undefined' && window.pulsarStore) {
-    window.pulsarStore.deleteNote(noteId).catch(console.error);
+  if (typeof window !== 'undefined' && pulsarStore) {
+    pulsarStore.deleteNote(noteId).catch(console.error);
   }
 }
 

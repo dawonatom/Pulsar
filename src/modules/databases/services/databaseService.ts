@@ -1,29 +1,13 @@
 import { Database, DatabaseRow, ColumnDef, ViewConfig, createDatabase, createRow } from '../models/Database';
 import { generateId } from '../../../shared/utils/id';
-
-import { Note } from '../../notes/models/Note';
-
-declare global {
-  interface Window {
-    pulsarStore?: {
-      getAllNotes: () => Promise<Note[]>;
-      saveNote: (note: Note) => Promise<boolean>;
-      deleteNote: (noteId: string) => Promise<boolean>;
-      getAllDatabases?: () => Promise<any[]>;
-      saveDatabase?: (database: any) => Promise<boolean>;
-      deleteDatabase?: (databaseId: string) => Promise<boolean>;
-      saveAsset: (filename: string, mimeType: string, buffer: ArrayBuffer) => Promise<string>;
-      getAssetDataUrl: (assetId: string) => Promise<string | null>;
-    };
-  }
-}
+import { pulsarStore } from '../../../shared/api/tauriStore';
 
 let databasesCache: Database[] = [];
 
 export async function loadDatabasesFromDisk(): Promise<Database[]> {
-  if (typeof window !== 'undefined' && window.pulsarStore?.getAllDatabases) {
+  if (typeof window !== 'undefined' && pulsarStore?.getAllDatabases) {
     try {
-      const diskDatabases = await window.pulsarStore.getAllDatabases();
+      const diskDatabases = await pulsarStore.getAllDatabases();
       if (diskDatabases && Array.isArray(diskDatabases) && diskDatabases.length > 0) {
         databasesCache = diskDatabases;
         return databasesCache;
@@ -48,14 +32,14 @@ export function getAllDatabases(): Database[] {
 }
 
 function persistDatabase(db: Database) {
-  if (typeof window !== 'undefined' && window.pulsarStore?.saveDatabase) {
-    window.pulsarStore.saveDatabase(db).catch(console.error);
+  if (typeof window !== 'undefined' && pulsarStore?.saveDatabase) {
+    pulsarStore.saveDatabase(db).catch(console.error);
   }
 }
 
 function persistDeleteDatabase(id: string) {
-  if (typeof window !== 'undefined' && window.pulsarStore?.deleteDatabase) {
-    window.pulsarStore.deleteDatabase(id).catch(console.error);
+  if (typeof window !== 'undefined' && pulsarStore?.deleteDatabase) {
+    pulsarStore.deleteDatabase(id).catch(console.error);
   }
 }
 
