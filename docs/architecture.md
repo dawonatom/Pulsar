@@ -46,6 +46,16 @@ responsabilidad:
 | `services/` | Integraciones: `webview` (WebView2), `player`, `ytm`, `gcal`               |
 | (raíz)      | `boot` (pantalla de arranque), `logging`                                   |
 
+Los módulos grandes son carpetas con un `mod.rs` y archivos por tema (`editing/editor/`:
+`blocks`, `menus`, `selection`, `keys`, `links`; `data/database/`: `view_bar`, `filters`,
+`table_view`, `card_views`, `row_peek`; `data/board/`: `paint`, `canvas`, `panels`). Los hijos
+usan `use super::*;` y sus funciones son `pub(super)`.
+
+`main.rs` solo define `App` y el bucle `update`; los métodos de `App` viven en `app/`:
+`nav` (rutas), `handlers` (eventos de barra lateral, páginas, bases de datos, archivos),
+`buttons` (botones automatizados), `overlays` (selector rápido, barra flotante, confirmaciones)
+y `shot` (modo captura para pruebas).
+
 Los módulos se declaran en `main.rs` dentro de su grupo y se re-importan en la raíz
 (`use editing::{editor, page, …}`), por lo que dentro del código se escribe `crate::editor::…`
 sin el nombre del grupo.
