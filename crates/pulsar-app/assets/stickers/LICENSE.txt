@@ -1,0 +1,4 @@
+Stickers de Pulsar (flechas "arrow-*" y garabatos "doodle-*").
+
+Dibujados a mano en SVG específicamente para Pulsar; no proceden de ninguna librería
+externa. Se distribuyen con la misma licencia que el resto del proyecto.

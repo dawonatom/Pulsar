@@ -1,0 +1,35 @@
+[package]
+name = "pulsar-app"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "pulsar"
+path = "src/main.rs"
+
+[dependencies]
+pulsar-core = { path = "../pulsar-core" }
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+# Sin "accesskit": su árbol de accesibilidad hacía cerrarse la app de golpe
+# ("Focused id … is not in the node list") cuando Windows lo consultaba.
+log = "0.4"
+egui_extras = { version = "0.31", features = ["image", "file", "datepicker", "svg", "http"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rfd = "0.15"
+swash = "0.2"
+ehttp = "0.5"
+serde_json = "1"
+# Reproductores (Spotify, YouTube…) con WebView2: ventanita en un proceso aparte.
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+# También se incrustan dentro de la página (ventana hija recortada).
+winit = "0.30"
+raw-window-handle = "0.6"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+hayro = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[build-dependencies]
+winresource = "0.1"

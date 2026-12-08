@@ -1,0 +1,9 @@
+[package]
+name = "pulsar-mcp"
+version = "0.1.0"
+edition = "2024"
+description = "Servidor MCP (stdio) para que una IA lea y edite el espacio de trabajo de Pulsar"
+
+[dependencies]
+pulsar-core = { path = "../pulsar-core" }
+serde_json = "1.0"

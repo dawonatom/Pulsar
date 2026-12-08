@@ -1,0 +1,2 @@
+Inter (v12, latin subset) by Rasmus Andersson — SIL Open Font License 1.1. https://rsms.me/inter/
+Converted from the WOFF files shipped with @blocknote/core.

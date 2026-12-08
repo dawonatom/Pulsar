@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/pulsar-core", "crates/pulsar-app", "crates/pulsar-mcp"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+strip = true
