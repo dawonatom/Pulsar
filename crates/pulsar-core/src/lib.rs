@@ -12,6 +12,7 @@ pub mod latex;
 pub mod md;
 pub mod model;
 pub mod pws;
+pub mod signing;
 pub mod store;
 
 pub use button::{Assign, ButtonCfg, Open, PageRef, RunCtx, RunOut, Step};

@@ -173,58 +173,342 @@ impl App {
         }
     }
 
-    /// Confirmación para importar un `.pws` (propio o compartido por otra persona).
+    /// Importar un `.pws` (propio, compartido o plantilla), con vista previa de su contenido.
     pub(crate) fn import_modal(&mut self, ctx: &egui::Context) {
-        let Some((path, m)) = self.pending_import.clone() else {
+        use pulsar_core::pws::{self, ImportOpts, PwsError};
+        let Some(mut d) = self.pending_import.take() else {
             return;
         };
+        let p = crate::theme::pal();
+        let mut unlock = false;
+        let mut trust_it = None;
         let mut decision = None;
+        if d.thumb.is_none()
+            && let Some(img) = d
+                .thumb_png
+                .as_deref()
+                .and_then(|b| image::load_from_memory(b).ok())
+        {
+            let rgba = img.to_rgba8();
+            let ci = egui::ColorImage::from_rgba_unmultiplied(
+                [rgba.width() as usize, rgba.height() as usize],
+                rgba.as_raw(),
+            );
+            d.thumb = Some(ctx.load_texture("pws-thumb", ci, Default::default()));
+        }
+        let trusted = pulsar_core::signing::load_trusted(&self.ws.root);
         egui::Window::new(tr("pws.import_title"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.set_width(380.0);
+                ui.set_width(420.0);
+                let m = &d.manifest;
                 let name = if m.title.is_empty() {
-                    path.file_name()
+                    d.path
+                        .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default()
                 } else {
                     m.title.clone()
                 };
-                ui.label(crate::i18n::tr_args(
-                    "pws.import_body",
-                    &[
-                        ("n0", name),
-                        ("n1", m.pages.to_string()),
-                        ("n2", m.databases.to_string()),
-                        ("n3", m.assets.to_string()),
-                    ],
-                ));
+                ui.label(
+                    egui::RichText::new(format!("{} {name}", m.icon))
+                        .size(16.0)
+                        .strong(),
+                );
+                if !m.description.is_empty() {
+                    ui.label(egui::RichText::new(&m.description).color(p.muted));
+                }
+                ui.label(
+                    egui::RichText::new(crate::i18n::tr_args(
+                        "pws.import_counts",
+                        &[
+                            ("n1", m.pages.to_string()),
+                            ("n2", m.databases.to_string()),
+                            ("n3", m.assets.to_string()),
+                        ],
+                    ))
+                    .size(12.5)
+                    .color(p.faint),
+                );
+                if let Some(t) = &d.thumb {
+                    ui.add_space(6.0);
+                    ui.add(egui::Image::new(t).max_width(200.0).corner_radius(6.0));
+                }
+                ui.add_space(4.0);
+                match &d.sig {
+                    pws::SignStatus::Unsigned => {
+                        ui.label(
+                            egui::RichText::new(tr("pws.unsigned"))
+                                .size(12.5)
+                                .color(p.faint),
+                        );
+                    }
+                    pws::SignStatus::Invalid => {
+                        ui.label(egui::RichText::new(tr("pws.sig_invalid")).color(p.danger));
+                    }
+                    pws::SignStatus::Valid(author, fp) => {
+                        let known = trusted.iter().any(|t| &t.fingerprint == fp);
+                        ui.horizontal_wrapped(|ui| {
+                            let key = if known {
+                                "pws.sig_trusted"
+                            } else {
+                                "pws.sig_unknown"
+                            };
+                            ui.label(
+                                egui::RichText::new(crate::i18n::tr_args(
+                                    key,
+                                    &[("n0", author.clone()), ("n1", fp.clone())],
+                                ))
+                                .size(12.5),
+                            );
+                            if !known && ui.small_button(tr("pws.trust")).clicked() {
+                                trust_it = Some((fp.clone(), author.clone()));
+                            }
+                        });
+                    }
+                }
+                ui.add_space(4.0);
+                if !d.unlocked {
+                    ui.label(tr("pws.locked"));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut d.password)
+                            .password(true)
+                            .hint_text(tr("pws.password"))
+                            .desired_width(f32::INFINITY),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        unlock = true;
+                    }
+                } else if !d.pages.is_empty() {
+                    ui.label(
+                        egui::RichText::new(tr("pws.choose_pages"))
+                            .size(12.5)
+                            .color(p.muted),
+                    );
+                    let depth = |d: &ImportDraft, mut id: Id| -> usize {
+                        let mut n = 0;
+                        while let Some(par) = d
+                            .pages
+                            .iter()
+                            .find(|(x, _)| x.id == id)
+                            .and_then(|(x, _)| x.parent)
+                            .filter(|p| d.pages.iter().any(|(x, _)| x.id == *p))
+                        {
+                            id = par;
+                            n += 1;
+                            if n > 16 {
+                                break;
+                            }
+                        }
+                        n
+                    };
+                    let rows: Vec<(Id, String, usize, bool)> = d
+                        .pages
+                        .iter()
+                        .map(|(x, on)| {
+                            (
+                                x.id,
+                                format!("{} {}", x.icon, x.title),
+                                depth(&d, x.id),
+                                *on,
+                            )
+                        })
+                        .collect();
+                    let mut toggle = None;
+                    egui::ScrollArea::vertical()
+                        .max_height(220.0)
+                        .show(ui, |ui| {
+                            for (id, label, lvl, on) in &rows {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(*lvl as f32 * 18.0);
+                                    let mut v = *on;
+                                    if ui.checkbox(&mut v, label.as_str()).changed() {
+                                        toggle = Some((*id, v));
+                                    }
+                                });
+                            }
+                        });
+                    if let Some((id, v)) = toggle {
+                        // Marcar o desmarcar una página arrastra a sus subpáginas.
+                        let mut set = vec![id];
+                        let mut i = 0;
+                        while i < set.len() {
+                            for (x, _) in &d.pages {
+                                if x.parent == Some(set[i]) && !set.contains(&x.id) {
+                                    set.push(x.id);
+                                }
+                            }
+                            i += 1;
+                        }
+                        for (x, on) in &mut d.pages {
+                            if set.contains(&x.id) {
+                                *on = v;
+                            }
+                        }
+                    }
+                }
+                if let Some(e) = &d.error {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(e).color(p.danger));
+                }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.button(tr("pws.import_btn")).clicked() {
-                        decision = Some(true);
+                    if !d.unlocked {
+                        if ui.button(tr("pws.unlock")).clicked() {
+                            unlock = true;
+                        }
+                    } else {
+                        let any = d.pages.is_empty() || d.pages.iter().any(|(_, on)| *on);
+                        if ui
+                            .add_enabled(any, egui::Button::new(tr("pws.import_btn")))
+                            .clicked()
+                        {
+                            decision = Some(true);
+                        }
                     }
                     if ui.button(tr("pws.cancel")).clicked() {
                         decision = Some(false);
                     }
                 });
             });
-        let Some(go) = decision else { return };
-        self.pending_import = None;
-        if !go {
-            return;
+        if let Some((fp, name)) = trust_it {
+            pulsar_core::signing::trust(&self.ws.root, &fp, &name);
         }
-        self.save(true);
-        match pulsar_core::pws::import_bundle(&mut self.ws, &path) {
-            Ok(r) => {
+        if unlock {
+            match pws::preview(&d.path, Some(&d.password)) {
+                Ok(m) => {
+                    d.pages = m.index.into_iter().map(|p| (p, true)).collect();
+                    d.unlocked = true;
+                    d.error = None;
+                }
+                Err(PwsError::BadPassword) => d.error = Some(tr("pws.bad_password").to_string()),
+                Err(e) => d.error = Some(e.to_string()),
+            }
+        }
+        match decision {
+            Some(false) => {}
+            Some(true) => {
                 self.save(true);
-                if let Some(id) = r.first {
-                    self.go(Route::Note(id));
+                let selected: std::collections::HashSet<Id> = d
+                    .pages
+                    .iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(p, _)| p.id)
+                    .collect();
+                let all = d.pages.iter().all(|(_, on)| *on);
+                let opts = ImportOpts {
+                    password: d
+                        .unlocked
+                        .then(|| d.password.clone())
+                        .filter(|p| !p.is_empty()),
+                    only: (!all && !d.pages.is_empty()).then_some(selected),
+                };
+                match pws::import_bundle(&mut self.ws, &d.path, &opts) {
+                    Ok(r) => {
+                        self.save(true);
+                        if let Some(id) = r.first {
+                            self.go(Route::Note(id));
+                        }
+                    }
+                    Err(e) => {
+                        d.error = Some(e.to_string());
+                        self.pending_import = Some(d);
+                    }
                 }
             }
-            Err(e) => self.save_error = Some(format!("{}: {e}", path.display())),
+            None => self.pending_import = Some(d),
+        }
+    }
+
+    /// Opciones al exportar: descripción y contraseña (o descripción de una plantilla).
+    pub(crate) fn export_modal(&mut self, ctx: &egui::Context) {
+        use pulsar_core::pws::{self, ExportOpts};
+        let Some(mut d) = self.pending_export.take() else {
+            return;
+        };
+        let p = crate::theme::pal();
+        let template = d.kind == "template";
+        let mut decision = None;
+        egui::Window::new(if template {
+            tr("pws.template_title")
+        } else {
+            tr("pws.export_title")
+        })
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.label(egui::RichText::new(&d.title).size(16.0).strong());
+            ui.label(
+                egui::RichText::new(d.path.display().to_string())
+                    .size(12.0)
+                    .color(p.faint),
+            );
+            ui.add_space(8.0);
+            ui.label(tr("pws.description"));
+            ui.add(
+                egui::TextEdit::multiline(&mut d.description)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY),
+            );
+            if !template {
+                ui.add_space(6.0);
+                ui.checkbox(&mut d.protect, tr("pws.protect"));
+                if d.protect {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.password)
+                            .password(true)
+                            .hint_text(tr("pws.password"))
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.label(
+                        egui::RichText::new(tr("pws.protect_note"))
+                            .size(12.0)
+                            .color(p.faint),
+                    );
+                }
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let ok = !d.protect || !d.password.is_empty();
+                if ui
+                    .add_enabled(ok, egui::Button::new(tr("pws.export_btn")))
+                    .clicked()
+                {
+                    decision = Some(true);
+                }
+                if ui.button(tr("pws.cancel")).clicked() {
+                    decision = Some(false);
+                }
+            });
+        });
+        match decision {
+            Some(true) => {
+                self.save(true);
+                let opts = ExportOpts {
+                    password: (d.protect && !template).then(|| d.password.clone()),
+                    kind: d.kind.clone(),
+                    description: d.description.trim().to_string(),
+                    sign: (d.sign && !d.protect).then(|| {
+                        self.identity.clone().unwrap_or_else(|| {
+                            pulsar_core::signing::Identity::load_or_create(&self.ws.root)
+                        })
+                    }),
+                    thumbnail: d
+                        .ids
+                        .first()
+                        .and_then(|i| self.ws.notes.get(i))
+                        .and_then(crate::services::thumb::page_png),
+                };
+                if let Err(e) = pws::export_bundle(&self.ws, &d.ids, &d.path, &d.title, &opts) {
+                    self.save_error = Some(e.to_string());
+                }
+            }
+            Some(false) => {}
+            None => self.pending_export = Some(d),
         }
     }
 }

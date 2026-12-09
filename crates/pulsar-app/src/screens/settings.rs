@@ -66,10 +66,24 @@ pub struct PwsInfo {
     pub error: Option<String>,
     pub busy: bool,
     pub saved_secs: Option<u64>,
+    /// Fusión hecha al abrir: (elementos recogidos, conflictos).
+    pub merged: Option<(usize, usize)>,
+    /// Plantillas disponibles: (archivo, título, descripción).
+    pub templates: Vec<(PathBuf, String, String)>,
+    pub associated: bool,
+    /// Nombre y huella de tu identidad de firma.
+    pub identity: Option<(String, String)>,
+    /// Autores de confianza: (huella, nombre).
+    pub trusted: Vec<(String, String)>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum PwsReq {
+    SetName(String),
+    Untrust(String),
+    Associate,
+    OpenTemplates,
+    UseTemplate(PathBuf),
     SaveNow,
     Reveal,
     Move,
@@ -936,7 +950,7 @@ fn page(ui: &mut Ui, ws: &mut Workspace, tab: Tab, assets: &Path, pws: &PwsInfo,
                 tr("settings.where_pulsar_keeps_your_information"),
             );
             group(ui, tr("pws.group"));
-            let status = if let Some(e) = &pws.error {
+            let mut status = if let Some(e) = &pws.error {
                 crate::i18n::tr_args("pws.error", &[("n0", e.clone())])
             } else if pws.busy {
                 tr("pws.saving").to_string()
@@ -945,17 +959,24 @@ fn page(ui: &mut Ui, ws: &mut Workspace, tab: Tab, assets: &Path, pws: &PwsInfo,
             } else {
                 tr("pws.up_to_date").to_string()
             };
+            if let Some((n, c)) = pws.merged {
+                status.push_str(&crate::i18n::tr_args(
+                    "pws.merged",
+                    &[("n0", n.to_string()), ("n1", c.to_string())],
+                ));
+            }
             let size = pws
                 .size
                 .map(|b| format!(" · {:.1} MB", b as f64 / 1_048_576.0));
+            let file = pws
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             row(
                 ui,
                 tr("pws.file"),
-                &format!(
-                    "{}\n{status}{}",
-                    pws.path.display(),
-                    size.unwrap_or_default()
-                ),
+                &format!("{file}\n{status}{}", size.unwrap_or_default()),
                 |ui| {
                     if theme::outline_button(ui, None, tr("pws.save_now")).clicked() {
                         out.pws = Some(PwsReq::SaveNow);
@@ -978,6 +999,60 @@ fn page(ui: &mut Ui, ws: &mut Workspace, tab: Tab, assets: &Path, pws: &PwsInfo,
                     out.pws = Some(PwsReq::Import);
                 }
             });
+            row(ui, tr("pws.templates"), tr("pws.templates_desc"), |ui| {
+                if theme::outline_button(ui, Some(icons::external()), tr("pws.open_templates"))
+                    .clicked()
+                {
+                    out.pws = Some(PwsReq::OpenTemplates);
+                }
+            });
+            for (path, title, desc) in &pws.templates {
+                row(ui, title, desc, |ui| {
+                    if theme::outline_button(ui, Some(icons::copy_plus()), tr("pws.use")).clicked()
+                    {
+                        out.pws = Some(PwsReq::UseTemplate(path.clone()));
+                    }
+                });
+            }
+            if let Some((name, fp)) = &pws.identity {
+                row(
+                    ui,
+                    tr("pws.identity"),
+                    &format!("{}\n{fp}", tr("pws.identity_desc")),
+                    |ui| {
+                        let mut n = name.clone();
+                        if ui
+                            .add(egui::TextEdit::singleline(&mut n).desired_width(150.0))
+                            .changed()
+                        {
+                            out.pws = Some(PwsReq::SetName(n));
+                        }
+                    },
+                );
+            }
+            for (fp, name) in &pws.trusted {
+                row(ui, name, fp, |ui| {
+                    if theme::outline_button(ui, None, tr("pws.untrust")).clicked() {
+                        out.pws = Some(PwsReq::Untrust(fp.clone()));
+                    }
+                });
+            }
+            row(
+                ui,
+                tr("pws.associate"),
+                if pws.associated {
+                    tr("pws.associated")
+                } else {
+                    tr("pws.associate_desc")
+                },
+                |ui| {
+                    if !pws.associated
+                        && theme::outline_button(ui, None, tr("pws.associate_btn")).clicked()
+                    {
+                        out.pws = Some(PwsReq::Associate);
+                    }
+                },
+            );
             divider(ui);
             group(ui, tr("settings.data_folder"));
             let root = ws.root.clone();

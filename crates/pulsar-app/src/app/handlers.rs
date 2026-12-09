@@ -84,6 +84,7 @@ impl App {
                     }
                 }
                 A::Export(id) => self.export_page(id),
+                A::SaveTemplate(id) => self.save_template(id),
                 A::Trash(id) => self.trash(id),
                 A::Restore(id) => self.ws.restore_note(id),
                 A::DeleteForever(id) => {
@@ -360,18 +361,62 @@ impl App {
         }
     }
 
-    /// Lee el `.pws` y pide confirmación para importarlo.
+    /// Lee el `.pws` y pide confirmación para importarlo (con vista previa).
     pub(crate) fn begin_import(&mut self, path: std::path::PathBuf) {
-        match pulsar_core::pws::read_manifest(&path) {
-            Ok(m) => self.pending_import = Some((path, m)),
-            Err(e) => self.save_error = Some(format!("{}: {e}", path.display())),
+        use pulsar_core::pws;
+        let m = match pws::read_manifest(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                self.save_error = Some(format!("{}: {e}", path.display()));
+                return;
+            }
+        };
+        let mut draft = ImportDraft {
+            path: path.clone(),
+            manifest: m.clone(),
+            password: String::new(),
+            unlocked: !m.encrypted,
+            sig: pws::signature_status(&m),
+            thumb_png: pws::read_thumbnail(&path),
+            thumb: None,
+            pages: Vec::new(),
+            error: None,
+        };
+        if !m.encrypted {
+            match pws::preview(&path, None) {
+                Ok(full) => draft.pages = full.index.into_iter().map(|p| (p, true)).collect(),
+                Err(e) => {
+                    self.save_error = Some(format!("{}: {e}", path.display()));
+                    return;
+                }
+            }
         }
+        self.pending_import = Some(draft);
     }
 
     pub(crate) fn pws_request(&mut self, req: crate::settings::PwsReq) {
         use crate::settings::PwsReq as R;
         let filter = |d: rfd::FileDialog| d.add_filter("Pulsar", &[pulsar_core::pws::EXT]);
         match req {
+            R::SetName(n) => {
+                if let Some(i) = &mut self.identity {
+                    i.name = n;
+                    i.save(&self.ws.root);
+                }
+            }
+            R::Untrust(fp) => pulsar_core::signing::untrust(&self.ws.root, &fp),
+            R::Associate => {
+                if !services::assoc::register() {
+                    self.save_error = Some(tr("pws.associate_failed").to_string());
+                }
+                self.assoc = Some(services::assoc::is_registered());
+            }
+            R::OpenTemplates => {
+                let dir = pulsar_core::pws::templates_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer").arg(dir).spawn();
+            }
+            R::UseTemplate(p) => self.begin_import(p),
             R::SaveNow => {
                 self.save(true);
                 if let Err(e) = self.pws.flush_now() {
@@ -404,8 +449,7 @@ impl App {
                 let dialog = filter(rfd::FileDialog::new())
                     .set_file_name("Pulsar-export.pws")
                     .save_file();
-                if let Some(p) = dialog {
-                    self.save(true);
+                if let Some(path) = dialog {
                     let ids: Vec<Id> = self
                         .ws
                         .root_order
@@ -413,21 +457,23 @@ impl App {
                         .copied()
                         .filter(|i| self.ws.notes.get(i).is_some_and(|n| !n.trashed))
                         .collect();
-                    if let Err(e) = pulsar_core::pws::export_bundle(&self.ws, &ids, &p, "Pulsar") {
-                        self.save_error = Some(e.to_string());
-                    }
+                    self.pending_export = Some(ExportDraft {
+                        ids,
+                        title: "Pulsar".into(),
+                        path,
+                        kind: "bundle".into(),
+                        protect: false,
+                        password: String::new(),
+                        description: String::new(),
+                        sign: true,
+                    });
                 }
             }
         }
     }
 
-    /// Exporta una página (con sus subpáginas, bases de datos y adjuntos) para compartirla.
-    pub(crate) fn export_page(&mut self, id: Id) {
-        let Some(n) = self.ws.notes.get(&id) else {
-            return;
-        };
-        let title = n.display_title().to_string();
-        let safe: String = title
+    fn safe_name(title: &str) -> String {
+        let s: String = title
             .chars()
             .map(|c| {
                 if c.is_alphanumeric() || c == ' ' || c == '-' {
@@ -437,15 +483,55 @@ impl App {
                 }
             })
             .collect();
+        let s = s.trim();
+        if s.is_empty() {
+            "Pulsar".into()
+        } else {
+            s.to_string()
+        }
+    }
+
+    /// Exporta una página (con sus subpáginas, bases de datos y adjuntos) para compartirla.
+    pub(crate) fn export_page(&mut self, id: Id) {
+        let Some(n) = self.ws.notes.get(&id) else {
+            return;
+        };
+        let title = n.display_title().to_string();
         let dialog = rfd::FileDialog::new()
             .add_filter("Pulsar", &[pulsar_core::pws::EXT])
-            .set_file_name(format!("{}.pws", safe.trim()))
+            .set_file_name(format!("{}.pws", Self::safe_name(&title)))
             .save_file();
-        if let Some(p) = dialog {
-            self.save(true);
-            if let Err(e) = pulsar_core::pws::export_bundle(&self.ws, &[id], &p, &title) {
-                self.save_error = Some(e.to_string());
-            }
+        if let Some(path) = dialog {
+            self.pending_export = Some(ExportDraft {
+                ids: vec![id],
+                title,
+                path,
+                kind: "bundle".into(),
+                protect: false,
+                password: String::new(),
+                description: String::new(),
+                sign: true,
+            });
         }
+    }
+
+    /// Guarda la página como plantilla en `Documentos\Pulsar\Plantillas`.
+    pub(crate) fn save_template(&mut self, id: Id) {
+        let Some(n) = self.ws.notes.get(&id) else {
+            return;
+        };
+        let title = n.display_title().to_string();
+        let dir = pulsar_core::pws::templates_dir();
+        let path = dir.join(format!("{}.pws", Self::safe_name(&title)));
+        self.pending_export = Some(ExportDraft {
+            ids: vec![id],
+            title,
+            path,
+            kind: "template".into(),
+            protect: false,
+            password: String::new(),
+            description: String::new(),
+            sign: true,
+        });
     }
 }

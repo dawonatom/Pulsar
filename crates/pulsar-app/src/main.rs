@@ -45,8 +45,10 @@ mod data {
     pub(crate) mod view_settings;
 }
 mod services {
+    pub(crate) mod assoc;
     pub(crate) mod gcal;
     pub(crate) mod player;
+    pub(crate) mod thumb;
     pub(crate) mod webview;
     pub(crate) mod ytm;
 }
@@ -102,6 +104,33 @@ enum BtnTarget {
     Column { db: Id, col: Id },
 }
 
+/// Importación de un `.pws` pendiente de confirmar (con vista previa de su contenido).
+struct ImportDraft {
+    path: std::path::PathBuf,
+    manifest: pulsar_core::pws::Manifest,
+    password: String,
+    /// Ya se puede ver el contenido (no está cifrado o se desbloqueó).
+    unlocked: bool,
+    sig: pulsar_core::pws::SignStatus,
+    thumb_png: Option<Vec<u8>>,
+    thumb: Option<egui::TextureHandle>,
+    pages: Vec<(pulsar_core::pws::PageInfo, bool)>,
+    error: Option<String>,
+}
+
+/// Exportación pendiente de confirmar (descripción y contraseña opcionales).
+struct ExportDraft {
+    ids: Vec<Id>,
+    title: String,
+    path: std::path::PathBuf,
+    /// `bundle` o `template`.
+    kind: String,
+    protect: bool,
+    password: String,
+    description: String,
+    sign: bool,
+}
+
 /// Confirmación pendiente de un paso de botón.
 struct BtnConfirm {
     target: BtnTarget,
@@ -145,7 +174,11 @@ struct App {
     /// Archivo .pws del espacio de trabajo (se mantiene al día en segundo plano).
     pws: pulsar_core::pws::Syncer,
     /// Importación de un .pws pendiente de confirmar.
-    pending_import: Option<(std::path::PathBuf, pulsar_core::pws::Manifest)>,
+    pending_import: Option<ImportDraft>,
+    pending_export: Option<ExportDraft>,
+    /// ¿Los .pws se abren con Pulsar? (se consulta al registro solo cuando hace falta)
+    assoc: Option<bool>,
+    identity: Option<pulsar_core::signing::Identity>,
     /// PDF abierto en el visor (ruta e id de su ventana nativa).
     pdf: Option<(std::path::PathBuf, Option<String>)>,
     /// Portadas que se están descargando y los resultados que llegan del hilo de red.
@@ -247,6 +280,9 @@ impl App {
         let mut app = App {
             pws,
             pending_import: None,
+            pending_export: None,
+            assoc: None,
+            identity: None,
             route: first.map(Route::Note).unwrap_or(Route::Dashboard),
             ws,
             back: vec![],
@@ -715,6 +751,7 @@ impl eframe::App for App {
         self.quick_switcher(ctx);
         self.confirm_modals(ctx);
         self.import_modal(ctx);
+        self.export_modal(ctx);
         let s_open = self.settings_tab.is_some();
         if let Some(t) = self.settings_tab {
             self.settings_last = t;
@@ -723,12 +760,43 @@ impl eframe::App for App {
         if s_t > 0.0 {
             let mut tab = self.settings_tab.unwrap_or(self.settings_last);
             let assets = self.db_ui.asset_dir.clone();
+            let on_data = tab == settings::Tab::Data;
+            if on_data && self.assoc.is_none() {
+                self.assoc = Some(services::assoc::is_registered());
+            }
+            if on_data && self.identity.is_none() {
+                self.identity = Some(pulsar_core::signing::Identity::load_or_create(
+                    &self.ws.root,
+                ));
+            }
             let info = settings::PwsInfo {
+                identity: self
+                    .identity
+                    .as_ref()
+                    .map(|i| (i.name.clone(), i.fingerprint())),
+                trusted: if on_data {
+                    pulsar_core::signing::load_trusted(&self.ws.root)
+                        .into_iter()
+                        .map(|t| (t.fingerprint, t.name))
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 path: self.pws.path.clone(),
                 size: self.pws.size(),
                 error: self.pws.error(),
                 busy: self.pws.busy(),
                 saved_secs: self.pws.last_ok().map(|d| d.as_secs()),
+                merged: self.pws.merged.map(|m| (m.updated + m.added, m.conflicts)),
+                templates: if on_data {
+                    pulsar_core::pws::list_templates(&pulsar_core::pws::templates_dir())
+                        .into_iter()
+                        .map(|(p, m)| (p, m.title, m.description))
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                associated: self.assoc.unwrap_or(false),
             };
             let out = settings::show(ctx, &mut self.ws, &mut tab, &assets, s_t, &info);
             if s_open {

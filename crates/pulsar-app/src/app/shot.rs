@@ -3,6 +3,33 @@ use crate::*;
 impl App {
     /// Modo captura (PULSAR_SHOT): prepara escenas de prueba, guarda la captura y cierra.
     pub(crate) fn shot_frame(&mut self, ctx: &egui::Context) {
+        if matches!(&self.shot, Some((_, 0)))
+            && std::env::var("PULSAR_ROUTE").as_deref() == Ok("import")
+            && let Ok(f) = std::env::var("PULSAR_PWS")
+        {
+            if !std::path::Path::new(&f).exists()
+                && let Some(id) = self.ws.root_order.first().copied()
+            {
+                let me = pulsar_core::signing::Identity::load_or_create(&self.ws.root);
+                let opts = pulsar_core::pws::ExportOpts {
+                    sign: Some(me),
+                    thumbnail: self
+                        .ws
+                        .notes
+                        .get(&id)
+                        .and_then(crate::services::thumb::page_png),
+                    ..Default::default()
+                };
+                let _ = pulsar_core::pws::export_bundle(
+                    &self.ws,
+                    &[id],
+                    std::path::Path::new(&f),
+                    "Demo",
+                    &opts,
+                );
+            }
+            self.begin_import(f.into());
+        }
         if let Some((path, frame)) = &mut self.shot {
             *frame += 1;
             match std::env::var("PULSAR_ROUTE").as_deref() {
