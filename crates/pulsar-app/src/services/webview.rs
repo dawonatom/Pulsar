@@ -343,6 +343,8 @@ pub mod inline {
 
     struct Want {
         url: String,
+        /// Código de una página HTML (vista encerrada) en vez de una dirección.
+        html: Option<String>,
         rect: egui::Rect,
         clip: egui::Rect,
         bg: egui::Color32,
@@ -368,6 +370,8 @@ pub mod inline {
     #[derive(Default)]
     struct State {
         ctx: Option<WebContext>,
+        /// Perfil temporal de las páginas HTML (con otros argumentos del motor).
+        html_ctx: Option<WebContext>,
         views: HashMap<Id, View>,
         want: HashMap<Id, Want>,
         failed: bool,
@@ -390,12 +394,46 @@ pub mod inline {
                 block,
                 Want {
                     url: url.to_string(),
+                    html: None,
                     rect,
                     clip,
                     bg,
                 },
             )
         });
+    }
+
+    /// Pide la vista encerrada de una página HTML dentro de `rect` (ver `pulsar_core::html`).
+    pub fn place_html(page: Id, source: &str, rect: egui::Rect, clip: egui::Rect) {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        source.hash(&mut h);
+        ST.with(|s| {
+            s.borrow_mut().want.insert(
+                page,
+                Want {
+                    url: format!("html:{:x}", h.finish()),
+                    html: Some(source.to_string()),
+                    rect,
+                    clip,
+                    bg: egui::Color32::WHITE,
+                },
+            )
+        });
+    }
+
+    /// Borra el perfil temporal de las páginas HTML (al cerrar Pulsar).
+    pub fn cleanup() {
+        ST.with(|s| {
+            let st = &mut *s.borrow_mut();
+            st.views.clear();
+            st.html_ctx = None;
+        });
+        let _ = std::fs::remove_dir_all(html_profile());
+    }
+
+    fn html_profile() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("pulsar-html-view-{}", std::process::id()))
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -525,11 +563,22 @@ pub mod inline {
                         log::error!("No se pudo crear la ventana del reproductor incrustado");
                         continue;
                     };
-                    let wctx = st
-                        .ctx
-                        .get_or_insert_with(|| WebContext::new(Some(data_dir())));
                     let bg = (w.bg.r(), w.bg.g(), w.bg.b(), 255);
-                    match builder(wctx, &w.url, bg).build_as_child(&Host(host)) {
+                    let built = match &w.html {
+                        Some(src) => {
+                            let wctx = st
+                                .html_ctx
+                                .get_or_insert_with(|| WebContext::new(Some(html_profile())));
+                            super::html_builder(wctx, src).build_as_child(&Host(host))
+                        }
+                        None => {
+                            let wctx = st
+                                .ctx
+                                .get_or_insert_with(|| WebContext::new(Some(data_dir())));
+                            builder(wctx, &w.url, bg).build_as_child(&Host(host))
+                        }
+                    };
+                    match built {
                         Ok(web) => {
                             log::info!("Reproductor incrustado: {}", w.url);
                             st.views.insert(
@@ -611,5 +660,7 @@ pub mod inline {
         false
     }
     pub fn place(_: pulsar_core::Id, _: &str, _: egui::Rect, _: egui::Rect, _: egui::Color32) {}
+    pub fn place_html(_: pulsar_core::Id, _: &str, _: egui::Rect, _: egui::Rect) {}
+    pub fn cleanup() {}
     pub fn end_frame(_: &egui::Context, _: Option<isize>) {}
 }

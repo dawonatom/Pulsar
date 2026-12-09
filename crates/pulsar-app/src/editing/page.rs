@@ -1324,7 +1324,11 @@ fn page_menu(
     }
 
     // Selector de fuente.
-    *changed |= font_selector(ui, &mut note.font);
+    if note.html.is_some() {
+        crate::html_page::mode_selector(ui, note.id);
+    } else {
+        *changed |= font_selector(ui, &mut note.font);
+    }
     ui.separator();
     if icons::menu_item(ui, icons::copy(), tr("page.copy_content"), None).clicked() {
         ui.ctx()

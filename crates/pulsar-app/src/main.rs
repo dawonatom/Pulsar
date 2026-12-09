@@ -846,6 +846,7 @@ impl eframe::App for App {
             if let Err(e) = self.pws.flush_now() {
                 log::error!("No se pudo guardar el .pws: {e}");
             }
+            webview::inline::cleanup();
             logging::clean_exit(&self.ws.root);
         } else {
             self.save(false);

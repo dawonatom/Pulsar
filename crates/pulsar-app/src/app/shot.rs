@@ -413,7 +413,17 @@ impl App {
                     if let Route::Note(id) = self.route
                         && let Some(n) = self.ws.notes.get_mut(&id)
                     {
-                        n.html = Some(pulsar_core::html::blank_template());
+                        n.html = Some(
+                            pulsar_core::html::blank_template().replace(
+                                "<p>Escribe aquí tu HTML, CSS y JavaScript.</p>",
+                                "<p id=\"o\">JS no corrió</p><script>document.getElementById('o').textContent='Vista integrada: JS y CSS funcionan';fetch('http://127.0.0.1:8765/fetch').catch(()=>{});</script>",
+                            ),
+                        );
+                        if std::env::var("PULSAR_HTMLVIEW").is_ok() {
+                            ctx.data_mut(|d| {
+                                d.insert_temp(egui::Id::new(("html-view-mode", id)), true)
+                            });
+                        }
                         n.title = "Página HTML".into();
                     }
                 }
@@ -981,7 +991,20 @@ impl App {
                 let bytes: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
                 let _ =
                     image::save_buffer(&path, &bytes, w as u32, h as u32, image::ColorType::Rgba8);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                // PULSAR_HOLD=<segundos>: deja la ventana abierta (para capturarla desde fuera).
+                static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                let hold: f32 = std::env::var("PULSAR_HOLD")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0.0);
+                if START
+                    .get_or_init(std::time::Instant::now)
+                    .elapsed()
+                    .as_secs_f32()
+                    >= hold
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
             ctx.request_repaint();
         }

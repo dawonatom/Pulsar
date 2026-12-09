@@ -6,9 +6,12 @@ título, contenido, portada ni subpáginas) con «Convertir a página HTML» del
 camino de vuelta**: una página HTML es un tipo aparte, así no se pierde contenido por error.
 
 Toda la página es el código (sin portada, icono ni título propios; el título sale del `<title>`
-del documento) y en la barra lateral lleva la etiqueta **HTML**. **Abrir vista** lo muestra en una
-ventana aparte (otro proceso, `pulsar.exe --html`, con el motor web del sistema vía `wry`). El
-código se guarda en `Note::html` y viaja dentro de los `.pws`.
+del documento) y en la barra lateral lleva la etiqueta **HTML**. En el menú «…», los botones
+**Editor** / **Vista** (donde las demás páginas eligen la fuente) cambian entre el código y el
+resultado, que se muestra **dentro de la misma página** en un WebView integrado (`wry`, con
+su propio perfil temporal). En sistemas sin WebView integrado se ofrece abrirlo en una ventana
+aparte (`pulsar.exe --html`), también encerrada. El código se guarda en `Note::html` y viaja
+dentro de los `.pws`.
 
 ## Encierro (el HTML, CSS y JavaScript funcionan con normalidad)
 
