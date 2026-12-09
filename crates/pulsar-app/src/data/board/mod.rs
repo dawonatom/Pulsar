@@ -17,15 +17,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 mod canvas;
+mod diagram;
 mod paint;
 mod panels;
 use self::canvas::*;
+use self::diagram::*;
 use self::paint::*;
 use self::panels::*;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// Lo fija la app cada fotograma según Configuración → Funciones experimentales.
+static ASSETS: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Carpeta `assets/` del espacio de trabajo (para las imágenes del tablero).
+pub fn set_assets(dir: &std::path::Path) {
+    if let Ok(mut a) = ASSETS.lock() {
+        *a = Some(dir.to_path_buf());
+    }
+}
+
+pub(super) fn assets_dir() -> std::path::PathBuf {
+    ASSETS
+        .lock()
+        .ok()
+        .and_then(|a| a.clone())
+        .unwrap_or_default()
+}
+
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
 }
@@ -250,6 +269,7 @@ enum Tool {
     Shape,
     MindMap,
     Sticker,
+    Diagram,
 }
 
 struct Prefs {
@@ -309,6 +329,7 @@ enum Panel {
     Stickers,
     Link,
     Color,
+    Diagram,
 }
 
 struct Full {
@@ -327,6 +348,12 @@ struct Full {
     /// Encajar el contenido en el primer fotograma.
     fit_pending: bool,
     pass: u64,
+    /// Texto Mermaid/DOT del panel de esquemas.
+    diagram_text: String,
+    /// Desplazamiento añadido por el imán durante un arrastre.
+    snap: [f32; 2],
+    /// Guías de alineación activas: (vertical?, posición).
+    guides: Vec<(bool, f32)>,
 }
 
 static FULL: Mutex<Option<Full>> = Mutex::new(None);
@@ -347,6 +374,9 @@ fn open(block: Id) {
         cat: 0,
         fit_pending: true,
         pass: 0,
+        diagram_text: String::new(),
+        snap: [0.0, 0.0],
+        guides: Vec::new(),
     });
 }
 
@@ -373,6 +403,7 @@ pub fn shot_open(block: Id, tool: &str) {
             "mindmap" => (Tool::MindMap, Panel::None),
             "stickers" => (Tool::Sticker, Panel::Stickers),
             "link" => (Tool::Link, Panel::Link),
+            "diagram" => (Tool::Diagram, Panel::Diagram),
             _ => (Tool::Select, Panel::None),
         };
         f.tool = t;

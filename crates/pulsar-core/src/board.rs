@@ -47,6 +47,33 @@ pub struct Element {
     pub w: f32,
     pub h: f32,
     pub kind: Elem,
+    /// Elementos con el mismo grupo se seleccionan y mueven juntos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
+    /// Bloqueado: no se mueve ni se borra hasta desbloquearlo.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+    /// Etiqueta de un conector (se dibuja sobre su trazo).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Conector punteado.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dashed: bool,
+    /// Conector con punta también en el origen.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tail: bool,
+    /// Tamaño del texto de una forma (0 = automático).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub font: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn is_zero(f: &f32) -> bool {
+    *f == 0.0
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +84,10 @@ pub enum ShapeKind {
     Diamond,
     Triangle,
     RoundRect,
+    Parallelogram,
+    Cylinder,
+    Hexagon,
+    Document,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -141,6 +172,10 @@ pub enum Elem {
     Sticker {
         name: String,
     },
+    /// Imagen del espacio de trabajo (ruta relativa a `assets`).
+    Image {
+        path: String,
+    },
 }
 
 fn black() -> Rgba {
@@ -159,6 +194,13 @@ impl Element {
             w,
             h,
             kind,
+            group: None,
+            locked: false,
+            label: String::new(),
+            dashed: false,
+            tail: false,
+            font: 0.0,
+            bold: false,
         }
     }
     pub fn is_frame(&self) -> bool {
@@ -342,7 +384,7 @@ impl Board {
     /// Mueve elementos. Los frames arrastran lo que contienen; los conectores
     /// seleccionados mueven sus extremos libres.
     pub fn move_by(&mut self, ids: &[Id], dx: f32, dy: f32) {
-        let mut all: Vec<Id> = ids.to_vec();
+        let mut all: Vec<Id> = self.expand_groups(ids);
         for id in ids {
             if self.get(*id).is_some_and(|e| e.is_frame()) {
                 for c in self.frame_children(*id) {
@@ -353,7 +395,7 @@ impl Board {
             }
         }
         for e in &mut self.elements {
-            if !all.contains(&e.id) {
+            if !all.contains(&e.id) || e.locked {
                 continue;
             }
             e.x += dx;
@@ -389,7 +431,7 @@ impl Board {
                 }
             }
         }
-        self.elements.retain(|e| !ids.contains(&e.id));
+        self.elements.retain(|e| e.locked || !ids.contains(&e.id));
     }
 
     /// Número para el título del próximo frame ("Frame N").
@@ -535,9 +577,12 @@ impl Board {
             .collect();
         let map: Vec<(Id, Id)> = src.iter().map(|e| (e.id, new_id())).collect();
         let remap = |id: Id| map.iter().find(|m| m.0 == id).map(|m| m.1);
+        let mut gmap: std::collections::HashMap<Id, Id> = Default::default();
         let mut out = vec![];
         for mut e in src {
             e.id = remap(e.id).unwrap_or_else(new_id);
+            e.locked = false;
+            e.group = e.group.map(|g| *gmap.entry(g).or_insert_with(new_id));
             e.x += dx;
             e.y += dy;
             if let Elem::Connector { from, to, .. } = &mut e.kind {

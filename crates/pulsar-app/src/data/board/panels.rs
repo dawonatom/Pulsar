@@ -192,6 +192,11 @@ pub(super) fn context_bar(
                         }
                     }
                     vsep(ui);
+                    ui.menu_button(tr("board.arrange"), |ui| arrange_menu(ui, board, st, out));
+                    if matches!(first.kind, Elem::Shape { .. } | Elem::Connector { .. }) {
+                        ui.menu_button(tr("board.style"), |ui| style_menu(ui, board, st, out));
+                    }
+                    vsep(ui);
                     if tb_button(ui, icons::front(), false, tr("board.bring_to_front"), 30.0)
                         .clicked()
                     {
@@ -499,6 +504,7 @@ pub(super) fn toolbar(
                             st.panel = match t {
                                 Tool::Sticker if st.panel != Panel::Stickers => Panel::Stickers,
                                 Tool::Link if st.panel != Panel::Link => Panel::Link,
+                                Tool::Diagram if st.panel != Panel::Diagram => Panel::Diagram,
                                 _ => Panel::None,
                             };
                             if st.panel == Panel::Link {
@@ -522,6 +528,10 @@ pub(super) fn toolbar(
                     tool(ui, Tool::Shape, icons::shapes(), tr("board.shapes_s"));
                     tool(ui, Tool::MindMap, icons::mind_map(), tr("board.mind_map_m"));
                     tool(ui, Tool::Sticker, icons::sticker(), tr("board.stickers"));
+                    tool(ui, Tool::Diagram, icons::diagram(), tr("board.diagram"));
+                    if tb_button(ui, icons::image(), false, tr("board.image"), 40.0).clicked() {
+                        add_image(board, st, v.w(canvas.center()), out);
+                    }
                 });
             });
         });
@@ -645,6 +655,14 @@ pub(super) fn toolbar(
                     icons::round_sq(),
                     tr("board.rounded_rectangle"),
                 ),
+                (
+                    ShapeKind::Parallelogram,
+                    icons::parallelogram(),
+                    tr("board.parallelogram"),
+                ),
+                (ShapeKind::Cylinder, icons::cylinder(), tr("board.cylinder")),
+                (ShapeKind::Hexagon, icons::hexagon(), tr("board.hexagon")),
+                (ShapeKind::Document, icons::document(), tr("board.document")),
             ] {
                 if tb_button(ui, icon, prefs.shape == s, tip, 30.0).clicked() {
                     prefs.shape = s;
@@ -745,6 +763,7 @@ pub(super) fn toolbar(
     match st.panel {
         Panel::Stickers => sticker_panel(ui, board, st, canvas, top, v, out),
         Panel::Link => link_panel(ui, board, st, canvas, top, v, titles, out),
+        Panel::Diagram => diagram_panel(ui, board, st, canvas, top, v, out),
         _ => {}
     }
 }

@@ -39,6 +39,8 @@ icons! {
     frame => "pulsar-frame", mind_map => "pulsar-mind-map", pointer => "pulsar-pointer", spline => "pulsar-spline",
     elbow => "pulsar-elbow", straight => "pulsar-straight", pen => "pulsar-pen", marker => "pulsar-marker",
     eraser => "pulsar-eraser", sq => "pulsar-square", round_sq => "pulsar-round-square", circle => "pulsar-circle",
+    parallelogram => "pulsar-parallelogram", cylinder => "pulsar-cylinder", hexagon => "pulsar-hexagon",
+    document => "pulsar-document", diagram => "pulsar-diagram", align_tool => "pulsar-align",
     diamond => "pulsar-diamond", triangle => "pulsar-triangle", shapes => "pulsar-shapes", sticker => "pulsar-sticker",
     fit => "pulsar-fit", undo => "pulsar-undo", redo => "pulsar-redo", front => "pulsar-front", back => "pulsar-back",
     graph => "pulsar-graph", branch => "pulsar-branch", arrow_end => "pulsar-arrow-end", no_arrow => "pulsar-no-arrow",

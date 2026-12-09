@@ -265,6 +265,22 @@ pub(super) fn fullscreen(
                         st.sel.clear();
                         out.changed = true;
                     }
+                    let cs = Modifiers::COMMAND | Modifiers::SHIFT;
+                    if ui.input_mut(|i| i.consume_key(cs, Key::G)) {
+                        st.snapshot(board);
+                        board.ungroup(&st.sel.clone());
+                        out.changed = true;
+                    } else if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::G)) {
+                        st.snapshot(board);
+                        board.group(&st.sel.clone());
+                        st.sel = board.expand_groups(&st.sel);
+                        out.changed = true;
+                    }
+                    if ui.input_mut(|i| i.consume_key(cs, Key::L)) && !st.sel.is_empty() {
+                        st.snapshot(board);
+                        board.toggle_lock(&st.sel.clone());
+                        out.changed = true;
+                    }
                     if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D))
                         && !st.sel.is_empty()
                     {
@@ -401,6 +417,19 @@ pub(super) fn fullscreen(
                 }
             }
             paint_selection(ui, &painter, board, st, &v);
+            for (vertical, pos) in &st.guides {
+                let (a, b) = if *vertical {
+                    (v.s([*pos, -1.0e5]), v.s([*pos, 1.0e5]))
+                } else {
+                    (v.s([-1.0e5, *pos]), v.s([1.0e5, *pos]))
+                };
+                painter.add(Shape::dashed_line(
+                    &[a, b],
+                    Stroke::new(1.0, Color32::from_rgb(0xE9, 0x4F, 0x8E)),
+                    5.0,
+                    4.0,
+                ));
+            }
             if let Drag::Marquee { start } = st.drag
                 && let Some(q) = pointer
             {
@@ -560,11 +589,11 @@ pub(super) fn press(
     out: &mut BlockOut,
 ) -> Drag {
     match st.tool {
-        Tool::Select | Tool::Link | Tool::Sticker | Tool::MindMap => {
+        Tool::Select | Tool::Link | Tool::Sticker | Tool::MindMap | Tool::Diagram => {
             // Asas: extremos del conector o esquinas de la selección.
             if !locked
                 && st.sel.len() == 1
-                && let Some(e) = board.get(st.sel[0]).cloned()
+                && let Some(e) = board.get(st.sel[0]).filter(|e| !e.locked).cloned()
             {
                 if let Elem::Connector {
                     from, to, style, ..
@@ -601,7 +630,7 @@ pub(super) fn press(
                             st.sel.push(id);
                         }
                     } else if !st.sel.contains(&id) {
-                        st.sel = vec![id];
+                        st.sel = board.expand_groups(&[id]);
                     }
                     if locked {
                         return Drag::None;
@@ -773,7 +802,13 @@ pub(super) fn drag_update(
             let (dx, dy) = (q[0] - last[0], q[1] - last[1]);
             if dx != 0.0 || dy != 0.0 {
                 let ids = st.sel.clone();
-                board.move_by(&ids, dx, dy);
+                // Se deshace el imán anterior, se aplica el cursor y se vuelve a imantar.
+                board.move_by(&ids, dx - st.snap[0], dy - st.snap[1]);
+                let thr = 6.0 / st.zoom.max(0.05);
+                let (off, guides) = snap_offset(board, &ids, thr);
+                board.move_by(&ids, off[0], off[1]);
+                st.snap = off;
+                st.guides = guides;
                 *last = q;
                 *moved = true;
                 out.changed = true;
@@ -884,7 +919,13 @@ pub(super) fn release(
     out: &mut BlockOut,
 ) {
     match std::mem::replace(&mut st.drag, Drag::None) {
-        Drag::Move { moved: false, .. } => {
+        Drag::Move { moved, .. }
+            if {
+                st.snap = [0.0, 0.0];
+                st.guides.clear();
+                !moved
+            } =>
+        {
             // Un clic sin mover no deja nada que deshacer.
             st.undo.pop();
         }
@@ -988,4 +1029,65 @@ pub(super) fn release(
         }
         _ => {}
     }
+}
+
+/// Imán: desplazamiento (≤ `thr`) que alinea los bordes o centros de la selección con los de
+/// otros elementos, y las guías resultantes (vertical?, posición).
+pub(super) fn snap_offset(board: &Board, ids: &[Id], thr: f32) -> ([f32; 2], Vec<(bool, f32)>) {
+    let set = board.expand_groups(ids);
+    let mine: Vec<[f32; 4]> = board
+        .elements
+        .iter()
+        .filter(|e| set.contains(&e.id) && !e.is_connector())
+        .map(|e| e.rect())
+        .collect();
+    if mine.is_empty() {
+        return ([0.0, 0.0], vec![]);
+    }
+    let b = mine
+        .iter()
+        .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, r| {
+            [
+                a[0].min(r[0]),
+                a[1].min(r[1]),
+                a[2].max(r[2]),
+                a[3].max(r[3]),
+            ]
+        });
+    let mx = [b[0], (b[0] + b[2]) / 2.0, b[2]];
+    let my = [b[1], (b[1] + b[3]) / 2.0, b[3]];
+    let mut bx: Option<(f32, f32)> = None;
+    let mut by: Option<(f32, f32)> = None;
+    for e in board
+        .elements
+        .iter()
+        .filter(|e| !set.contains(&e.id) && !e.is_connector() && !e.is_frame())
+        .filter(|e| !matches!(e.kind, Elem::Stroke { .. }))
+    {
+        let r = e.rect();
+        for t in [r[0], (r[0] + r[2]) / 2.0, r[2]] {
+            for m in mx {
+                let d = t - m;
+                if d.abs() <= thr && bx.is_none_or(|(bd, _)| d.abs() < bd.abs()) {
+                    bx = Some((d, t));
+                }
+            }
+        }
+        for t in [r[1], (r[1] + r[3]) / 2.0, r[3]] {
+            for m in my {
+                let d = t - m;
+                if d.abs() <= thr && by.is_none_or(|(bd, _)| d.abs() < bd.abs()) {
+                    by = Some((d, t));
+                }
+            }
+        }
+    }
+    let mut guides = vec![];
+    if let Some((_, t)) = bx {
+        guides.push((true, t));
+    }
+    if let Some((_, t)) = by {
+        guides.push((false, t));
+    }
+    ([bx.map_or(0.0, |x| x.0), by.map_or(0.0, |y| y.0)], guides)
 }

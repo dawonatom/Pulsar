@@ -1,6 +1,7 @@
 //! Núcleo de Pulsar: modelo de datos, persistencia y lógica, sin dependencias de UI.
 
 pub mod board;
+pub mod board_tools;
 pub mod button;
 pub mod dateval;
 pub mod db;

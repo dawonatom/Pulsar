@@ -259,6 +259,57 @@ pub(super) fn shape_points(kind: ShapeKind, r: Rect) -> Option<Vec<Pos2>> {
             r.left_center(),
         ]),
         ShapeKind::Triangle => Some(vec![r.center_top(), r.right_bottom(), r.left_bottom()]),
+        ShapeKind::Parallelogram => {
+            let k = r.width() * 0.18;
+            Some(vec![
+                pos2(r.left() + k, r.top()),
+                r.right_top(),
+                pos2(r.right() - k, r.bottom()),
+                r.left_bottom(),
+            ])
+        }
+        ShapeKind::Hexagon => {
+            let k = r.width() * 0.2;
+            Some(vec![
+                pos2(r.left() + k, r.top()),
+                pos2(r.right() - k, r.top()),
+                r.right_center(),
+                pos2(r.right() - k, r.bottom()),
+                pos2(r.left() + k, r.bottom()),
+                r.left_center(),
+            ])
+        }
+        ShapeKind::Cylinder => {
+            // Silueta convexa: arco superior hacia arriba y arco inferior hacia abajo.
+            let ry = r.height() * 0.12;
+            let (top, bot) = (r.top() + ry, r.bottom() - ry);
+            let arc = |y: f32, sign: f32| {
+                (0..=16).map(move |k| {
+                    let a = k as f32 / 16.0 * std::f32::consts::PI;
+                    pos2(
+                        r.center().x + a.cos() * r.width() / 2.0,
+                        y + sign * a.sin() * ry,
+                    )
+                })
+            };
+            // Arriba, de derecha a izquierda; abajo, de izquierda a derecha.
+            let mut pts: Vec<Pos2> = arc(top, -1.0).collect();
+            pts.extend(arc(bot, 1.0).collect::<Vec<_>>().into_iter().rev());
+            Some(pts)
+        }
+        ShapeKind::Document => {
+            // Rectángulo con el borde inferior ligeramente curvado (convexo).
+            let bulge = r.height() * 0.1;
+            let mut pts = vec![r.left_top(), r.right_top()];
+            for k in 0..=12 {
+                let t = k as f32 / 12.0;
+                pts.push(pos2(
+                    r.right() - t * r.width(),
+                    r.bottom() - bulge + (t * std::f32::consts::PI).sin() * bulge,
+                ));
+            }
+            Some(pts)
+        }
         _ => None,
     }
 }
@@ -370,12 +421,32 @@ pub(super) fn paint_board(
                         if let Some(pts) = shape_points(*k, inner) {
                             painter.add(Shape::convex_polygon(pts, col(*fill), st));
                         }
+                        if *k == ShapeKind::Cylinder {
+                            // Borde frontal de la tapa superior.
+                            let ry = inner.height() * 0.12;
+                            let rim: Vec<Pos2> = (0..=16)
+                                .map(|i| {
+                                    let a = i as f32 / 16.0 * std::f32::consts::PI;
+                                    pos2(
+                                        inner.center().x + a.cos() * inner.width() / 2.0,
+                                        inner.top() + ry + a.sin() * ry,
+                                    )
+                                })
+                                .collect();
+                            painter.add(Shape::line(rim, st));
+                        }
                     }
                 }
                 if !text.is_empty() && skip_text != Some(e.id) {
+                    let fam = if e.bold {
+                        theme::semibold()
+                    } else {
+                        theme::medium()
+                    };
+                    let fsz = if e.font > 0.0 { e.font } else { 18.0 };
                     let g = painter.layout(
                         text.clone(),
-                        font(18.0 * z, theme::medium()),
+                        font(fsz * z, fam),
                         col(*color),
                         (r.width() - 16.0 * z).max(4.0),
                     );
@@ -432,6 +503,37 @@ pub(super) fn paint_board(
                     .collect();
                 let c = col(*color);
                 let w = (width * z).max(0.6);
+                let mut pts = pts;
+                if e.tail && pts.len() >= 2 {
+                    let tip = pts[0];
+                    let next = pts
+                        .iter()
+                        .find(|q| q.distance(tip) > 1.0)
+                        .copied()
+                        .unwrap_or(tip);
+                    let dir = (tip - next).normalized();
+                    let n = vec2(-dir.y, dir.x);
+                    let len = (9.0 + width * 2.0) * z;
+                    let base = tip - dir * len;
+                    pts[0] = base + dir * 0.5;
+                    painter.add(Shape::convex_polygon(
+                        vec![tip, base + n * len * 0.5, base - n * len * 0.5],
+                        c,
+                        Stroke::NONE,
+                    ));
+                }
+                let line_of = |painter: &egui::Painter, pts: Vec<Pos2>| {
+                    if e.dashed {
+                        painter.extend(Shape::dashed_line(
+                            &pts,
+                            Stroke::new(w, c),
+                            9.0 * z,
+                            6.0 * z,
+                        ));
+                    } else {
+                        painter.add(Shape::line(pts, Stroke::new(w, c)));
+                    }
+                };
                 if *arrow && pts.len() >= 2 {
                     let tip = pts[pts.len() - 1];
                     let prev = pts
@@ -448,14 +550,25 @@ pub(super) fn paint_board(
                     if let Some(last) = line.last_mut() {
                         *last = base + dir * 0.5;
                     }
-                    painter.add(Shape::line(line, Stroke::new(w, c)));
+                    line_of(painter, line);
                     painter.add(Shape::convex_polygon(
                         vec![tip, base + n * len * 0.5, base - n * len * 0.5],
                         c,
                         Stroke::NONE,
                     ));
                 } else {
-                    painter.add(Shape::line(pts, Stroke::new(w, c)));
+                    line_of(painter, pts.clone());
+                }
+                if !e.label.is_empty() && pts.len() >= 2 {
+                    let mid = pts[pts.len() / 2];
+                    let g = painter.layout_no_wrap(
+                        e.label.clone(),
+                        font(13.0 * z, theme::medium()),
+                        p.text,
+                    );
+                    let pill = Rect::from_center_size(mid, g.size() + vec2(10.0, 4.0) * z);
+                    painter.rect_filled(pill, 4.0 * z, p.bg);
+                    painter.galley(pill.center() - g.size() / 2.0, g, p.text);
                 }
             }
             Elem::Link { target } => {
@@ -490,6 +603,16 @@ pub(super) fn paint_board(
                 );
             }
             Elem::Sticker { name } => paint_sticker(ui, painter, name, r),
+            Elem::Image { path } => {
+                let uri = format!("file://{}", super::assets_dir().join(path).display());
+                egui::Image::new(uri).corner_radius(4.0 * z).paint_at(ui, r);
+            }
+        }
+        if e.locked && !e.is_connector() {
+            let s = (14.0 * z).clamp(10.0, 18.0);
+            let b = Rect::from_min_size(pos2(r.right() - s - 3.0, r.top() + 3.0), Vec2::splat(s));
+            painter.rect_filled(b.expand(2.0), 4.0, p.card.gamma_multiply(0.9));
+            crate::icons::paint(ui, crate::icons::lock(), b, p.muted);
         }
     }
     heights

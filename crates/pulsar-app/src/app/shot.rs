@@ -745,7 +745,16 @@ impl App {
                         let mut mm = Block::new(K::Board);
                         mm.board = Some(Box::new(board::template(1)));
                         let mut demo = Block::new(K::Board);
-                        demo.board = Some(Box::new(board::shot_demo(Some(id))));
+                        demo.board = Some(Box::new(match std::env::var("PULSAR_TPL") {
+                            Ok(k) => {
+                                let mut b = pulsar_core::board::Board::diagram_template(
+                                    k.parse().unwrap_or(0),
+                                );
+                                b.add_mind_map([0.0, 0.0], pulsar_core::board::MindMap::Right);
+                                b
+                            }
+                            Err(_) => board::shot_demo(Some(id)),
+                        }));
                         let n = self.ws.notes.get_mut(&id).unwrap();
                         n.cover = None;
                         n.blocks = if std::env::var("PULSAR_ROUTE").as_deref() == Ok("frame") {

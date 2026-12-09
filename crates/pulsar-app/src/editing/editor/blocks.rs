@@ -209,6 +209,7 @@ pub(super) fn block_body(
             return;
         }
         BlockKind::Board => {
+            crate::board::set_assets(env.asset_dir);
             let out = crate::board::block(ui, b, locked, env.titles);
             *changed |= out.changed;
             if let Some(t) = out.open {
