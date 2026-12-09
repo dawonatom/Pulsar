@@ -29,6 +29,7 @@ los cambios externos; si hay cambios sin guardar en la app, estos ganan.
 | `button`      | Botones con pasos automatizados                                    |
 | `board`, `graph` | Modelo de tableros y del grafo de relaciones                    |
 | `md`          | Bloques ⇄ Markdown (lo usa el MCP)                                 |
+| `pws`         | Formato `.pws`: empaquetar/desempaquetar, exportar/importar, sincronización en segundo plano ([pws-format.md](pws-format.md)) |
 | `latex`, `dateval` | Fórmulas matemáticas y valores de fecha                       |
 | `i18n`        | Traducciones (`tr`, `tr_args`) compartidas por app y MCP           |
 

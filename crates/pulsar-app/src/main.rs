@@ -142,6 +142,10 @@ struct App {
     btn_edit: Option<BtnTarget>,
     btn_confirm: Option<BtnConfirm>,
     open_url: Option<String>,
+    /// Archivo .pws del espacio de trabajo (se mantiene al día en segundo plano).
+    pws: pulsar_core::pws::Syncer,
+    /// Importación de un .pws pendiente de confirmar.
+    pending_import: Option<(std::path::PathBuf, pulsar_core::pws::Manifest)>,
     /// PDF abierto en el visor (ruta e id de su ventana nativa).
     pdf: Option<(std::path::PathBuf, Option<String>)>,
     /// Portadas que se están descargando y los resultados que llegan del hilo de red.
@@ -233,14 +237,16 @@ fn main() -> eframe::Result {
 }
 
 impl App {
-    fn new(ws: Workspace) -> Self {
+    fn new(ws: Workspace, pws: pulsar_core::pws::Syncer) -> Self {
         let asset_dir = ws.root.join("assets");
         let first = ws
             .root_order
             .iter()
             .copied()
             .find(|id| ws.notes.get(id).is_some_and(|n| !n.trashed));
-        App {
+        let mut app = App {
+            pws,
+            pending_import: None,
             route: first.map(Route::Note).unwrap_or(Route::Dashboard),
             ws,
             back: vec![],
@@ -274,7 +280,14 @@ impl App {
                 .ok()
                 .map(|p| (p.into(), Some("Demo".to_string()))),
             shot: std::env::var("PULSAR_SHOT").ok().map(|p| (p, 0)),
+        };
+        // `pulsar.exe archivo.pws` (p. ej. con doble clic) propone importarlo.
+        if let Some(a) = std::env::args().nth(1)
+            && a.to_lowercase().ends_with(".pws")
+        {
+            app.begin_import(std::path::PathBuf::from(a));
         }
+        app
     }
 }
 
@@ -701,6 +714,7 @@ impl eframe::App for App {
         }
         self.quick_switcher(ctx);
         self.confirm_modals(ctx);
+        self.import_modal(ctx);
         let s_open = self.settings_tab.is_some();
         if let Some(t) = self.settings_tab {
             self.settings_last = t;
@@ -709,7 +723,14 @@ impl eframe::App for App {
         if s_t > 0.0 {
             let mut tab = self.settings_tab.unwrap_or(self.settings_last);
             let assets = self.db_ui.asset_dir.clone();
-            let out = settings::show(ctx, &mut self.ws, &mut tab, &assets, s_t);
+            let info = settings::PwsInfo {
+                path: self.pws.path.clone(),
+                size: self.pws.size(),
+                error: self.pws.error(),
+                busy: self.pws.busy(),
+                saved_secs: self.pws.last_ok().map(|d| d.as_secs()),
+            };
+            let out = settings::show(ctx, &mut self.ws, &mut tab, &assets, s_t, &info);
             if s_open {
                 self.settings_tab = (!out.close).then_some(tab);
             }
@@ -722,6 +743,9 @@ impl eframe::App for App {
             if out.clear_map_cache {
                 let _ = std::fs::remove_dir_all(assets.join("map"));
                 self.db_ui.geo = Default::default();
+            }
+            if let Some(req) = out.pws {
+                self.pws_request(req);
             }
         }
 
@@ -744,9 +768,13 @@ impl eframe::App for App {
         // Guardado: solo lo modificado, con espera corta para agrupar escrituras.
         if ctx.input(|i| i.viewport().close_requested()) {
             self.save(true);
+            if let Err(e) = self.pws.flush_now() {
+                log::error!("No se pudo guardar el .pws: {e}");
+            }
             logging::clean_exit(&self.ws.root);
         } else {
             self.save(false);
+            self.pws.tick();
             if self.ws.is_dirty() {
                 ctx.request_repaint_after(Duration::from_millis(750));
             }

@@ -13,7 +13,7 @@ const MIN_SPLASH: Duration = Duration::from_millis(550);
 const FADE: f64 = 0.28;
 
 pub struct Boot {
-    rx: mpsc::Receiver<Workspace>,
+    rx: mpsc::Receiver<(Workspace, pulsar_core::pws::Syncer)>,
     app: Option<Box<App>>,
     started: Instant,
     ready_at: f64,
@@ -22,20 +22,35 @@ pub struct Boot {
     quick: bool,
 }
 
+/// Abre el espacio de trabajo y su archivo `.pws`. Si el `.pws` cambió desde fuera, se
+/// recoge antes de cargar.
+fn open_workspace() -> (Workspace, pulsar_core::pws::Syncer) {
+    let root = Workspace::default_dir();
+    let _ = std::fs::create_dir_all(&root);
+    // En las capturas de prueba el .pws queda dentro de la carpeta temporal.
+    let path = if std::env::var("PULSAR_SHOT").is_ok() {
+        root.join("shot.pws")
+    } else {
+        pulsar_core::pws::configured_path(&root)
+    };
+    let sync = pulsar_core::pws::Syncer::open(&root, &path);
+    (Workspace::open(root), sync)
+}
+
 impl Boot {
     pub fn start(ctx: &egui::Context) -> Self {
         let (tx, rx) = mpsc::channel();
         let c = ctx.clone();
         std::thread::spawn(move || {
             let t = Instant::now();
-            let ws = Workspace::open(Workspace::default_dir());
+            let (ws, sync) = open_workspace();
             log::info!(
                 "Espacio cargado en {} ms ({} páginas, {} bases de datos)",
                 t.elapsed().as_millis(),
                 ws.notes.len(),
                 ws.databases.len()
             );
-            let _ = tx.send(ws);
+            let _ = tx.send((ws, sync));
             c.request_repaint();
         });
         let shot = std::env::var("PULSAR_SHOT").ok();
@@ -69,14 +84,12 @@ impl eframe::App for Boot {
                 Ok(ws) => Some(ws),
                 Err(mpsc::TryRecvError::Empty) => None,
                 // El hilo falló: se intenta aquí para que el error quede registrado.
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    Some(Workspace::open(Workspace::default_dir()))
-                }
+                Err(mpsc::TryRecvError::Disconnected) => Some(open_workspace()),
             };
-            if let Some(ws) = ws {
+            if let Some((ws, sync)) = ws {
                 theme::choose(&ws.settings.theme_light, &ws.settings.theme_dark);
                 theme::apply(ctx, ws.settings.dark);
-                self.app = Some(Box::new(App::new(ws)));
+                self.app = Some(Box::new(App::new(ws, sync)));
                 self.ready_at = now;
             }
         }

@@ -382,6 +382,7 @@ impl App {
                     self.ws.settings.mcp.enabled = true;
                     self.settings_tab = Some(settings::Tab::Mcp)
                 }
+                Ok("data") if *frame == 1 => self.settings_tab = Some(settings::Tab::Data),
                 Ok("accounts") if *frame == 1 => self.settings_tab = Some(settings::Tab::Accounts),
                 Ok("shortcuts") if *frame == 1 => {
                     self.settings_tab = Some(settings::Tab::Shortcuts)

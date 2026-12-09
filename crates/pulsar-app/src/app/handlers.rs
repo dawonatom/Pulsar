@@ -83,6 +83,7 @@ impl App {
                         self.go(Route::Note(new));
                     }
                 }
+                A::Export(id) => self.export_page(id),
                 A::Trash(id) => self.trash(id),
                 A::Restore(id) => self.ws.restore_note(id),
                 A::DeleteForever(id) => {
@@ -244,14 +245,30 @@ impl App {
             Route::Note(id) if self.pdf.is_none() => Some(id),
             _ => None,
         };
-        files::hover_overlay(ctx, page.is_some());
-        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+        let is_pws = |p: &std::path::Path| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case(pulsar_core::pws::EXT))
+        };
+        let hovering_pws = ctx.input(|i| {
+            i.raw
+                .hovered_files
+                .iter()
+                .any(|f| f.path.as_deref().is_some_and(is_pws))
+        });
+        files::hover_overlay(ctx, page.is_some() || hovering_pws);
+        let mut dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
                 .filter_map(|f| f.path.clone())
                 .collect()
         });
+        // Un .pws soltado se propone importar (no se adjunta).
+        if let Some(k) = dropped.iter().position(|p| is_pws(p)) {
+            let p = dropped.remove(k);
+            self.begin_import(p);
+        }
         let Some(id) = page else { return };
         if dropped.is_empty() {
             return;
@@ -339,6 +356,95 @@ impl App {
             Err(e) => {
                 log::error!("No se pudo importar la imagen {}: {e}", path.display());
                 None
+            }
+        }
+    }
+
+    /// Lee el `.pws` y pide confirmación para importarlo.
+    pub(crate) fn begin_import(&mut self, path: std::path::PathBuf) {
+        match pulsar_core::pws::read_manifest(&path) {
+            Ok(m) => self.pending_import = Some((path, m)),
+            Err(e) => self.save_error = Some(format!("{}: {e}", path.display())),
+        }
+    }
+
+    pub(crate) fn pws_request(&mut self, req: crate::settings::PwsReq) {
+        use crate::settings::PwsReq as R;
+        let filter = |d: rfd::FileDialog| d.add_filter("Pulsar", &[pulsar_core::pws::EXT]);
+        match req {
+            R::SaveNow => {
+                self.save(true);
+                if let Err(e) = self.pws.flush_now() {
+                    self.save_error = Some(e.to_string());
+                }
+            }
+            R::Reveal => {
+                let _ = std::process::Command::new("explorer")
+                    .arg(format!("/select,{}", self.pws.path.display()))
+                    .spawn();
+            }
+            R::Move => {
+                let dialog = filter(rfd::FileDialog::new())
+                    .set_file_name("Pulsar.pws")
+                    .save_file();
+                if let Some(p) = dialog {
+                    self.save(true);
+                    match self.pws.move_to(p.clone()) {
+                        Ok(()) => pulsar_core::pws::save_configured_path(&self.ws.root, &p),
+                        Err(e) => self.save_error = Some(e.to_string()),
+                    }
+                }
+            }
+            R::Import => {
+                if let Some(p) = filter(rfd::FileDialog::new()).pick_file() {
+                    self.begin_import(p);
+                }
+            }
+            R::ExportAll => {
+                let dialog = filter(rfd::FileDialog::new())
+                    .set_file_name("Pulsar-export.pws")
+                    .save_file();
+                if let Some(p) = dialog {
+                    self.save(true);
+                    let ids: Vec<Id> = self
+                        .ws
+                        .root_order
+                        .iter()
+                        .copied()
+                        .filter(|i| self.ws.notes.get(i).is_some_and(|n| !n.trashed))
+                        .collect();
+                    if let Err(e) = pulsar_core::pws::export_bundle(&self.ws, &ids, &p, "Pulsar") {
+                        self.save_error = Some(e.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Exporta una página (con sus subpáginas, bases de datos y adjuntos) para compartirla.
+    pub(crate) fn export_page(&mut self, id: Id) {
+        let Some(n) = self.ws.notes.get(&id) else {
+            return;
+        };
+        let title = n.display_title().to_string();
+        let safe: String = title
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let dialog = rfd::FileDialog::new()
+            .add_filter("Pulsar", &[pulsar_core::pws::EXT])
+            .set_file_name(format!("{}.pws", safe.trim()))
+            .save_file();
+        if let Some(p) = dialog {
+            self.save(true);
+            if let Err(e) = pulsar_core::pws::export_bundle(&self.ws, &[id], &p, &title) {
+                self.save_error = Some(e.to_string());
             }
         }
     }

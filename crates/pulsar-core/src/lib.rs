@@ -11,6 +11,7 @@ pub mod i18n;
 pub mod latex;
 pub mod md;
 pub mod model;
+pub mod pws;
 pub mod store;
 
 pub use button::{Assign, ButtonCfg, Open, PageRef, RunCtx, RunOut, Step};

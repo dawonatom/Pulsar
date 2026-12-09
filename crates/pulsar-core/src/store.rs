@@ -846,6 +846,35 @@ impl Workspace {
         out
     }
 
+    /// La página y todas sus subpáginas.
+    pub fn subtree_ids(&self, id: Id) -> Vec<Id> {
+        self.subtree(id)
+    }
+
+    /// Añade páginas y bases de datos importadas (ya con ids nuevos). Las páginas cuyo padre
+    /// no viene en el lote quedan al final de la raíz.
+    pub fn insert_imported(&mut self, notes: Vec<Note>, dbs: Vec<Database>) {
+        let present: HashSet<Id> = notes.iter().map(|n| n.id).collect();
+        for mut n in notes {
+            n.children.retain(|c| present.contains(c));
+            let top = n.parent.is_none_or(|p| !present.contains(&p));
+            if top {
+                n.parent = None;
+                self.root_order.push(n.id);
+            }
+            let id = n.id;
+            self.notes.insert(id, n);
+            self.touch_note(id);
+        }
+        for d in dbs {
+            let id = d.id;
+            self.db_order.push(id);
+            self.databases.insert(id, d);
+            self.mark_db(id);
+        }
+        self.mark_meta();
+    }
+
     pub fn trash_note(&mut self, id: Id) {
         for sid in self.subtree(id) {
             if let Some(n) = self.notes.get_mut(&sid) {

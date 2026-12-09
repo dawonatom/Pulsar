@@ -38,9 +38,16 @@ Los binarios quedan en `target/release/`. En Windows también puedes usar
 `scripts/Iniciar-Pulsar.bat` (compila la primera vez y abre la app) o
 `scripts/Pulsar-Registro.bat` (además muestra el registro en vivo).
 
+## Archivo .pws (compartir y respaldo)
+
+Tu espacio también vive en **un solo archivo `.pws`** (por defecto `Documentos\Pulsar\Pulsar.pws`)
+que Pulsar mantiene al día con páginas, bases de datos y adjuntos. Puedes exportar páginas sueltas
+a un `.pws`, compartirlo y quien lo reciba lo importa (o lo arrastra a la ventana). Detalles en
+[docs/pws-format.md](docs/pws-format.md).
+
 ## Dónde se guardan los datos
 
-`%APPDATA%\Pulsar` (se puede cambiar con la variable `PULSAR_DIR`):
+`%APPDATA%\Pulsar` es la carpeta de trabajo (se puede cambiar con la variable `PULSAR_DIR`):
 
 | Ruta               | Contenido                                           |
 |--------------------|-----------------------------------------------------|

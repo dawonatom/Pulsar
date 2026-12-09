@@ -172,4 +172,59 @@ impl App {
             }
         }
     }
+
+    /// Confirmación para importar un `.pws` (propio o compartido por otra persona).
+    pub(crate) fn import_modal(&mut self, ctx: &egui::Context) {
+        let Some((path, m)) = self.pending_import.clone() else {
+            return;
+        };
+        let mut decision = None;
+        egui::Window::new(tr("pws.import_title"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                let name = if m.title.is_empty() {
+                    path.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                } else {
+                    m.title.clone()
+                };
+                ui.label(crate::i18n::tr_args(
+                    "pws.import_body",
+                    &[
+                        ("n0", name),
+                        ("n1", m.pages.to_string()),
+                        ("n2", m.databases.to_string()),
+                        ("n3", m.assets.to_string()),
+                    ],
+                ));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr("pws.import_btn")).clicked() {
+                        decision = Some(true);
+                    }
+                    if ui.button(tr("pws.cancel")).clicked() {
+                        decision = Some(false);
+                    }
+                });
+            });
+        let Some(go) = decision else { return };
+        self.pending_import = None;
+        if !go {
+            return;
+        }
+        self.save(true);
+        match pulsar_core::pws::import_bundle(&mut self.ws, &path) {
+            Ok(r) => {
+                self.save(true);
+                if let Some(id) = r.first {
+                    self.go(Route::Note(id));
+                }
+            }
+            Err(e) => self.save_error = Some(format!("{}: {e}", path.display())),
+        }
+    }
 }

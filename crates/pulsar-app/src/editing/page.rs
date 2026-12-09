@@ -18,6 +18,8 @@ pub enum PageAction {
     Home,
     NewChild(Id),
     Duplicate(Id),
+    /// Exportar la página (con sus subpáginas) a un `.pws` para compartir.
+    Export(Id),
     Trash(Id),
     Restore(Id),
     DeleteForever(Id),
@@ -1320,6 +1322,10 @@ fn page_menu(
     }
     if icons::menu_item(ui, icons::copy_plus(), tr("page.duplicate"), None).clicked() {
         out.push(PageAction::Duplicate(note.id));
+        ui.memory_mut(|m| m.close_popup());
+    }
+    if icons::menu_item(ui, icons::upload(), tr("pws.export_page"), None).clicked() {
+        out.push(PageAction::Export(note.id));
         ui.memory_mut(|m| m.close_popup());
     }
     if icons::menu_item(ui, icons::move_to(), tr("page.move_to"), None).clicked() {

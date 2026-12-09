@@ -59,9 +59,28 @@ impl Tab {
     }
 }
 
+/// Estado del archivo `.pws` del espacio de trabajo, para mostrarlo en Ajustes.
+pub struct PwsInfo {
+    pub path: PathBuf,
+    pub size: Option<u64>,
+    pub error: Option<String>,
+    pub busy: bool,
+    pub saved_secs: Option<u64>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum PwsReq {
+    SaveNow,
+    Reveal,
+    Move,
+    Import,
+    ExportAll,
+}
+
 /// Peticiones de la ventana al resto de la app.
 #[derive(Default)]
 pub struct Out {
+    pub pws: Option<PwsReq>,
     pub changed: bool,
     pub close: bool,
     pub open_folder: Option<PathBuf>,
@@ -496,7 +515,14 @@ fn human(bytes: u64) -> String {
 }
 
 /// `t` es la aparición de la ventana (0 a 1) para el fundido de entrada y salida.
-pub fn show(ctx: &egui::Context, ws: &mut Workspace, tab: &mut Tab, assets: &Path, t: f32) -> Out {
+pub fn show(
+    ctx: &egui::Context,
+    ws: &mut Workspace,
+    tab: &mut Tab,
+    assets: &Path,
+    t: f32,
+    pws: &PwsInfo,
+) -> Out {
     let p = pal();
     let mut out = Out::default();
     let screen = ctx.screen_rect();
@@ -630,7 +656,7 @@ pub fn show(ctx: &egui::Context, ws: &mut Workspace, tab: &mut Tab, assets: &Pat
                             ui.vertical(|ui| {
                                 ui.set_width(w);
                                 ui.add_space(36.0);
-                                page(ui, ws, *tab, assets, &mut out);
+                                page(ui, ws, *tab, assets, pws, &mut out);
                                 ui.add_space(40.0);
                             });
                         });
@@ -664,7 +690,7 @@ pub fn show(ctx: &egui::Context, ws: &mut Workspace, tab: &mut Tab, assets: &Pat
     out
 }
 
-fn page(ui: &mut Ui, ws: &mut Workspace, tab: Tab, assets: &Path, out: &mut Out) {
+fn page(ui: &mut Ui, ws: &mut Workspace, tab: Tab, assets: &Path, pws: &PwsInfo, out: &mut Out) {
     let p = pal();
     let s = &mut ws.settings;
     match tab {
@@ -909,6 +935,50 @@ fn page(ui: &mut Ui, ws: &mut Workspace, tab: Tab, assets: &Path, out: &mut Out)
                 tr("settings.data_and_storage"),
                 tr("settings.where_pulsar_keeps_your_information"),
             );
+            group(ui, tr("pws.group"));
+            let status = if let Some(e) = &pws.error {
+                crate::i18n::tr_args("pws.error", &[("n0", e.clone())])
+            } else if pws.busy {
+                tr("pws.saving").to_string()
+            } else if let Some(s) = pws.saved_secs {
+                crate::i18n::tr_args("pws.saved_ago", &[("n0", s.to_string())])
+            } else {
+                tr("pws.up_to_date").to_string()
+            };
+            let size = pws
+                .size
+                .map(|b| format!(" · {:.1} MB", b as f64 / 1_048_576.0));
+            row(
+                ui,
+                tr("pws.file"),
+                &format!(
+                    "{}\n{status}{}",
+                    pws.path.display(),
+                    size.unwrap_or_default()
+                ),
+                |ui| {
+                    if theme::outline_button(ui, None, tr("pws.save_now")).clicked() {
+                        out.pws = Some(PwsReq::SaveNow);
+                    }
+                    if theme::outline_button(ui, Some(icons::external()), tr("pws.show")).clicked()
+                    {
+                        out.pws = Some(PwsReq::Reveal);
+                    }
+                    if theme::outline_button(ui, None, tr("pws.move")).clicked() {
+                        out.pws = Some(PwsReq::Move);
+                    }
+                },
+            );
+            row(ui, tr("pws.share"), tr("pws.share_desc"), |ui| {
+                if theme::outline_button(ui, Some(icons::upload()), tr("pws.export_all")).clicked()
+                {
+                    out.pws = Some(PwsReq::ExportAll);
+                }
+                if theme::outline_button(ui, None, tr("pws.import")).clicked() {
+                    out.pws = Some(PwsReq::Import);
+                }
+            });
+            divider(ui);
             group(ui, tr("settings.data_folder"));
             let root = ws.root.clone();
             row(
