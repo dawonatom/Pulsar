@@ -114,6 +114,31 @@ fn builder<'a>(ctx: &'a mut WebContext, url: &str, bg: (u8, u8, u8, u8)) -> WebV
         })
 }
 
+/// Ventana encerrada para una página HTML: el documento corre con su HTML, CSS y JavaScript,
+/// pero sin red ni archivos (política CSP, ver `pulsar_core::html`), sin navegar fuera del
+/// documento, sin ventanas nuevas, sin descargas, sin herramientas de desarrollo y con un
+/// perfil temporal (nada se guarda: ni cookies ni almacenamiento).
+fn html_builder<'a>(ctx: &'a mut WebContext, source: &str) -> WebViewBuilder<'a> {
+    let b = WebViewBuilder::new_with_web_context(ctx);
+    // Defensa en profundidad: aunque la política CSP y el filtro de navegación fallaran (un
+    // `location = "http://…"` cancelado aun así llegó a enviar la petición), todo el tráfico
+    // del motor va a un proxy que no existe, también el de «localhost» (`<-loopback>`).
+    #[cfg(windows)]
+    let b = {
+        use wry::WebViewBuilderExtWindows;
+        b.with_additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection              --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>",
+        )
+    };
+    b.with_html(pulsar_core::html::sandboxed(source))
+        .with_incognito(true)
+        .with_devtools(false)
+        .with_clipboard(false)
+        .with_navigation_handler(|u| pulsar_core::html::allowed_url(&u))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_download_started_handler(|_, _| false)
+}
+
 fn data_dir() -> std::path::PathBuf {
     pulsar_core::Workspace::default_dir().join("webview")
 }
@@ -123,6 +148,8 @@ struct PlayerApp {
     title: String,
     size: (f64, f64),
     ctx: WebContext,
+    /// Código de una página HTML (en vez de una dirección).
+    html: Option<String>,
     window: Option<Window>,
     view: Option<WebView>,
 }
@@ -154,7 +181,10 @@ impl ApplicationHandler for PlayerApp {
                 return;
             }
         };
-        let view = builder(&mut self.ctx, &self.url, (0x19, 0x19, 0x19, 255)).build(&window);
+        let view = match &self.html {
+            Some(doc) => html_builder(&mut self.ctx, doc).build(&window),
+            None => builder(&mut self.ctx, &self.url, (0x19, 0x19, 0x19, 255)).build(&window),
+        };
         match view {
             Ok(v) => self.view = Some(v),
             Err(e) => {
@@ -203,6 +233,7 @@ pub fn run(args: &[String]) {
         title: title.clone(),
         size: (w.parse().unwrap_or(480.0), h.parse().unwrap_or(400.0)),
         ctx: WebContext::new(Some(data)),
+        html: None,
         window: None,
         view: None,
     };
@@ -212,6 +243,62 @@ pub fn run(args: &[String]) {
         }
         Err(e) => log::error!("Reproductor: {e}"),
     }
+}
+
+/// Páginas HTML abiertas (por página), para no abrir dos ventanas de la misma.
+static OPEN_HTML: LazyLock<Mutex<HashMap<String, Child>>> = LazyLock::new(Default::default);
+
+/// Abre una página HTML en su ventana encerrada (otro proceso: `pulsar.exe --html <archivo>`).
+pub fn open_html(key: &str, title: &str, source: &str) {
+    let mut open = OPEN_HTML.lock().unwrap();
+    open.retain(|_, c| matches!(c.try_wait(), Ok(None)));
+    if open.contains_key(key) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let file = std::env::temp_dir().join(format!("pulsar-html-{}-{key}.html", std::process::id()));
+    if std::fs::write(&file, source).is_err() {
+        return;
+    }
+    match Command::new(exe)
+        .arg("--html")
+        .arg(&file)
+        .arg(format!("{title} · Pulsar"))
+        .spawn()
+    {
+        Ok(child) => {
+            open.insert(key.to_string(), child);
+        }
+        Err(e) => log::error!("No se pudo abrir la página HTML: {e}"),
+    }
+}
+
+/// Punto de entrada del proceso de una página HTML: lee el archivo (y lo borra) y abre la
+/// ventana encerrada. El perfil del WebView es una carpeta temporal que se borra al salir.
+pub fn run_html(args: &[String]) {
+    let [file, title, ..] = args else { return };
+    let source = std::fs::read_to_string(file).unwrap_or_default();
+    let _ = std::fs::remove_file(file);
+    let profile = std::env::temp_dir().join(format!("pulsar-html-profile-{}", std::process::id()));
+    let mut app = PlayerApp {
+        url: String::new(),
+        title: title.clone(),
+        size: (980.0, 700.0),
+        ctx: WebContext::new(Some(profile.clone())),
+        html: Some(source),
+        window: None,
+        view: None,
+    };
+    match EventLoop::new() {
+        Ok(el) => {
+            let _ = el.run_app(&mut app);
+        }
+        Err(e) => log::error!("Página HTML: {e}"),
+    }
+    drop(app);
+    let _ = std::fs::remove_dir_all(profile);
 }
 
 /// Reproductores incrustados en la página (como los iframes de Notion).

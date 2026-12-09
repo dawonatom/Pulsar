@@ -12,6 +12,7 @@ pub enum Ev {
     Go(Route),
     Search,
     NewPage(Option<Id>),
+    NewHtml(Option<Id>),
     NewDatabase,
     Toggle(Id),
     Favorite(Id),
@@ -56,6 +57,7 @@ fn row(
     arrow: Option<(bool, bool)>,
     actions: bool,
     small: bool,
+    tag: Option<&str>,
 ) -> RowOut {
     let p = pal();
     let h = if small { 28.0 } else { 32.0 };
@@ -104,10 +106,15 @@ fn row(
         Lead::Emoji(e) => crate::emoji::paint_icon(ui, icon_rect, &e, 13.0),
     }
     let text_x = x + 24.0;
+    let tag_w = if tag.is_some() && !(hovered && actions) {
+        44.0
+    } else {
+        0.0
+    };
     let right_limit = if hovered && actions {
         rect.right() - 52.0
     } else {
-        rect.right() - 6.0
+        rect.right() - 6.0 - tag_w
     };
     let clip = Rect::from_min_max(
         egui::pos2(text_x, rect.top()),
@@ -128,6 +135,22 @@ fn row(
         ),
         color,
     );
+    if let (Some(t), true) = (tag, tag_w > 0.0) {
+        // Etiqueta a la derecha (p. ej. «HTML»).
+        let g = ui.painter().layout_no_wrap(
+            t.to_string(),
+            FontId::new(9.5, theme::semibold()),
+            p.muted,
+        );
+        let pill = Rect::from_center_size(
+            egui::pos2(rect.right() - 6.0 - g.size().x / 2.0 - 5.0, cy),
+            g.size() + Vec2::new(10.0, 4.0),
+        );
+        ui.painter()
+            .rect_filled(pill, 4.0, p.border.gamma_multiply(0.7));
+        ui.painter()
+            .galley(pill.center() - g.size() / 2.0, g, p.muted);
+    }
     let (mut plus, mut more) = (None, None);
     if hovered && actions {
         for (k, src) in [(0, icons::more()), (1, icons::plus())] {
@@ -169,6 +192,10 @@ fn note_menu(ui: &mut Ui, ws: &Workspace, id: Id, ev: &mut Vec<Ev>) {
     let fav = ws.notes.get(&id).is_some_and(|n| n.favorite);
     if icons::menu_item(ui, icons::plus(), tr("sidebar.new_sub_page"), None).clicked() {
         ev.push(Ev::NewPage(Some(id)));
+        ui.close_menu();
+    }
+    if icons::menu_item(ui, icons::code(), tr("sidebar.new_html_sub_page"), None).clicked() {
+        ev.push(Ev::NewHtml(Some(id)));
         ui.close_menu();
     }
     if icons::menu_item(
@@ -237,6 +264,7 @@ fn tree(
             Some((n.expanded, !kids.is_empty())),
             true,
             true,
+            n.html.is_some().then_some("HTML"),
         );
         drops.push((r.main.rect, Some(id)));
         if r.arrow.as_ref().is_some_and(|a| a.clicked()) {
@@ -439,6 +467,7 @@ pub fn show(
                             None,
                             false,
                             false,
+                            None,
                         );
                         if r.main.clicked() {
                             match target {
@@ -469,6 +498,7 @@ pub fn show(
                                 None,
                                 false,
                                 true,
+                                n.html.is_some().then_some("HTML"),
                             )
                             .main
                             .clicked()
@@ -480,8 +510,35 @@ pub fn show(
 
                     let (hdr, plus) = section(ui, tr("sidebar.pages"), true);
                     drops.push((hdr.rect, None));
-                    if plus.is_some_and(|p| p.clicked()) {
-                        ev.push(Ev::NewPage(None));
+                    if let Some(pl) = &plus {
+                        let pid = egui::Id::new("new-page-menu");
+                        if pl.clicked() {
+                            ui.memory_mut(|m| m.toggle_popup(pid));
+                        }
+                        egui::popup_below_widget(
+                            ui,
+                            pid,
+                            pl,
+                            egui::PopupCloseBehavior::CloseOnClick,
+                            |ui| {
+                                ui.set_min_width(170.0);
+                                if icons::menu_item(ui, icons::plus(), tr("sidebar.new_page"), None)
+                                    .clicked()
+                                {
+                                    ev.push(Ev::NewPage(None));
+                                }
+                                if icons::menu_item(
+                                    ui,
+                                    icons::code(),
+                                    tr("sidebar.new_html_page"),
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    ev.push(Ev::NewHtml(None));
+                                }
+                            },
+                        );
                     }
                     let roots: Vec<Id> = ws
                         .root_order

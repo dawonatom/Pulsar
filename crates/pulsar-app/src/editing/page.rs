@@ -20,6 +20,10 @@ pub enum PageAction {
     Duplicate(Id),
     /// Exportar la página (con sus subpáginas) a un `.pws` para compartir.
     Export(Id),
+    /// Abrir la página HTML en su ventana encerrada.
+    OpenHtml(Id),
+    /// Convertir una página vacía en página HTML (no tiene vuelta).
+    ToHtml(Id),
     /// Guardar la página como plantilla en la carpeta de plantillas.
     SaveTemplate(Id),
     Trash(Id),
@@ -720,6 +724,11 @@ pub fn show(
         .id_salt(("page", id))
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            // Una página HTML es toda ella código: sin portada, icono, título ni bloques.
+            if note.html.is_some() {
+                changed |= crate::html_page::show(ui, note, &mut out);
+                return;
+            }
             // ---------- portada ----------
             let repositioning = pui.repositioning == Some(id);
             let cover_menu_id = egui::Id::new(("cover-menu", id));
@@ -1328,6 +1337,10 @@ fn page_menu(
     }
     if icons::menu_item(ui, icons::upload(), tr("pws.export_page"), None).clicked() {
         out.push(PageAction::Export(note.id));
+        ui.memory_mut(|m| m.close_popup());
+    }
+    if note.is_blank() && icons::menu_item(ui, icons::code(), tr("html.convert"), None).clicked() {
+        out.push(PageAction::ToHtml(note.id));
         ui.memory_mut(|m| m.close_popup());
     }
     if icons::menu_item(ui, icons::copy_plus(), tr("pws.save_template"), None).clicked() {

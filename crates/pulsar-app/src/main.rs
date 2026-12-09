@@ -24,6 +24,7 @@ mod editing {
     pub(crate) mod editor;
     pub(crate) mod embed;
     pub(crate) mod files;
+    pub(crate) mod html_page;
     pub(crate) mod image_block;
     pub(crate) mod markdown;
     pub(crate) mod math;
@@ -67,7 +68,9 @@ use data::{
     board, cal_views, calendar, database, db_menus, db_pickers, db_props, db_views, formula_ui,
     geo, graph_view, view_settings,
 };
-use editing::{button_ui, editor, embed, files, image_block, markdown, math, page, pdf_view};
+use editing::{
+    button_ui, editor, embed, files, html_page, image_block, markdown, math, page, pdf_view,
+};
 use screens::{notify, search, settings, settings_mcp, sidebar, views};
 use services::{gcal, player, webview, ytm};
 use ui::{emoji, i18n, icons, iconset, theme};
@@ -230,6 +233,10 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "--player") {
         webview::run(&args[2..]);
+        return Ok(());
+    }
+    if args.get(1).is_some_and(|a| a == "--html") {
+        webview::run_html(&args[2..]);
         return Ok(());
     }
     logging::init(&Workspace::default_dir());

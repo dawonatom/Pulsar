@@ -7,6 +7,7 @@ impl App {
                 Ev::Go(r) => self.go(r),
                 Ev::Search => self.quick = Some(search::Quick::default()),
                 Ev::NewPage(parent) => self.new_page(parent),
+                Ev::NewHtml(parent) => self.new_html(parent),
                 Ev::NewDatabase => self.new_database(),
                 Ev::Toggle(id) => {
                     if let Some(n) = self.ws.notes.get_mut(&id) {
@@ -85,6 +86,24 @@ impl App {
                 }
                 A::Export(id) => self.export_page(id),
                 A::SaveTemplate(id) => self.save_template(id),
+                A::OpenHtml(id) => {
+                    if let Some(n) = self.ws.notes.get(&id)
+                        && let Some(src) = &n.html
+                    {
+                        crate::webview::open_html(&id.to_string(), n.display_title(), src);
+                    }
+                }
+                A::ToHtml(id) => {
+                    // Solo páginas vacías del todo: no hay vuelta, así no se pierde contenido.
+                    if let Some(n) = self.ws.notes.get_mut(&id)
+                        && n.is_blank()
+                    {
+                        n.html = Some(pulsar_core::html::blank_template());
+                        n.title = "Página HTML".into();
+                        n.icon = String::new();
+                        self.ws.touch_note(id);
+                    }
+                }
                 A::Trash(id) => self.trash(id),
                 A::Restore(id) => self.ws.restore_note(id),
                 A::DeleteForever(id) => {

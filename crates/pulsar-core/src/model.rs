@@ -257,6 +257,10 @@ pub struct Note {
     pub children: Vec<Id>,
     #[serde(default)]
     pub blocks: Vec<Block>,
+    /// Página HTML: el código se abre en una ventana encerrada (ver `html.rs`). Los bloques se
+    /// conservan por si se vuelve a página normal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
     pub created: i64,
     pub updated: i64,
 }
@@ -289,9 +293,23 @@ impl Note {
             parent,
             children: Vec::new(),
             blocks: vec![Block::new(BlockKind::Paragraph)],
+            html: None,
             created: t,
             updated: t,
         }
+    }
+
+    /// Página vacía del todo: sin título, portada, subpáginas ni contenido. Solo estas se
+    /// pueden convertir en página HTML.
+    pub fn is_blank(&self) -> bool {
+        self.html.is_none()
+            && self.title.trim().is_empty()
+            && self.cover.is_none()
+            && self.children.is_empty()
+            && self
+                .blocks
+                .iter()
+                .all(|b| b.kind.is_text() && b.text.trim().is_empty() && b.target.is_none())
     }
 
     pub fn display_title(&self) -> &str {

@@ -43,6 +43,12 @@ impl App {
         self.ed.pending_focus = None;
     }
 
+    pub(crate) fn new_html(&mut self, parent: Option<Id>) {
+        let id = self.ws.create_html_note(parent);
+        self.go(Route::Note(id));
+        self.ed.pending_focus = None;
+    }
+
     pub(crate) fn new_database(&mut self) {
         let id = self.ws.create_database(tr("main.new_database"));
         self.go(Route::Database(id));

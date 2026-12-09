@@ -8,6 +8,7 @@ pub mod db;
 pub mod formula;
 pub mod formula_docs;
 pub mod graph;
+pub mod html;
 pub mod i18n;
 pub mod latex;
 pub mod md;

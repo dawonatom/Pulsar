@@ -409,6 +409,14 @@ impl App {
                     self.ws.settings.mcp.enabled = true;
                     self.settings_tab = Some(settings::Tab::Mcp)
                 }
+                Ok("htmlpage") if *frame == 1 => {
+                    if let Route::Note(id) = self.route
+                        && let Some(n) = self.ws.notes.get_mut(&id)
+                    {
+                        n.html = Some(pulsar_core::html::blank_template());
+                        n.title = "Página HTML".into();
+                    }
+                }
                 Ok("data") if *frame == 1 => self.settings_tab = Some(settings::Tab::Data),
                 Ok("accounts") if *frame == 1 => self.settings_tab = Some(settings::Tab::Accounts),
                 Ok("shortcuts") if *frame == 1 => {

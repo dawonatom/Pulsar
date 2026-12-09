@@ -719,6 +719,18 @@ impl Workspace {
 
     // ---------- páginas ----------
 
+    /// Página HTML nueva (el título sale del `<title>` del documento).
+    pub fn create_html_note(&mut self, parent: Option<Id>) -> Id {
+        let id = self.create_note(parent);
+        if let Some(n) = self.notes.get_mut(&id) {
+            n.html = Some(crate::html::blank_template());
+            n.title = "Página HTML".into();
+            n.icon = String::new();
+        }
+        self.touch_note(id);
+        id
+    }
+
     pub fn create_note(&mut self, parent: Option<Id>) -> Id {
         let mut note = Note::new(parent);
         note.font = self.settings.default_font;
